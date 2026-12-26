@@ -74,9 +74,39 @@ renderAvatarPicker();renderPending();render();
 #liveAvatarGrid button{border:2px solid #e1d4c4;background:#f8eee5;border-radius:8px;padding:4px;font-size:28px}
 #liveAvatarGrid button.sel{border-color:#b77e92;background:#f5dce3}
 @media(max-width:500px){#liveAvatarGrid{grid-template-columns:repeat(4,1fr)}}
+
+/* FAMILY KARMA scrapbook refresh */
+body{background-color:#d8c8b3;background-image:radial-gradient(#9f8c7350 .75px,transparent .75px),repeating-linear-gradient(90deg,#ffffff10 0 1px,transparent 1px 5px)}
+body>.wrap{display:none!important}
+#liveApp{display:block!important;max-width:980px;margin:26px auto 50px;padding:24px 26px;background:#eadfce;border:1px solid #c6b69e;box-shadow:7px 8px 0 #b9a78e;position:relative}
+#liveApp:before{content:"FAMILY KARMA  /  THE FAMILY SCRAPBOOK";display:block;font:16px 'Patrick Hand',cursive;letter-spacing:2px;color:#8f6875;border-bottom:1px dashed #bda990;padding:0 0 14px;margin-bottom:18px}
+#liveApp .heading h2{font:26px 'Patrick Hand',cursive;letter-spacing:.2px}
+#liveApp .live-card{background:#fff8eb;border:1px solid #ddcfbb;border-radius:2px;box-shadow:3px 4px 0 #c6b79f;padding:15px}
+#liveApp input,#liveApp textarea,#liveApp select{font:14px Nunito,Arial,sans-serif;background:#fffdf7;border:1px solid #cdbda8;border-radius:3px;padding:11px;color:#302a2b}
+#liveApp .live-btn{font:900 12px Nunito,Arial,sans-serif;border:2px solid #302a2b;border-radius:3px;box-shadow:2px 3px 0 #302a2b;background:#efb6c4;color:#302a2b;padding:10px 14px}
+#liveApp .live-btn.alt{background:#b7dce0}#liveApp .live-btn.good{background:#c4d8b8}
+#liveApp .live-status{color:#8b6c73;font:14px 'Patrick Hand',cursive}
+#liveApp h3,#liveApp h4{font-family:'Patrick Hand',cursive}
+#liveApp #authPanel{background:#fff8eb;border:1px solid #d8c8b3;box-shadow:4px 5px 0 #c6b79f;padding:20px}
+#liveApp #authPanel>p:first-child{font:22px 'Patrick Hand',cursive}
+#liveApp #liveAvatarGrid{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+#liveApp #liveAvatarGrid button{min-height:70px;border:1px solid #ddcdbb;background:#f6eadf;border-radius:3px;padding:6px;font-size:32px;box-shadow:2px 2px 0 #d3c3b0}
+#liveApp #liveAvatarGrid button.sel{border:2px solid #ae7187;background:#f3d9e0;transform:rotate(-2deg)}
+#liveApp #memberPanel{background:#e8d9c8;padding:14px;border:1px dashed #bca990}
+#liveApp #memberGreeting{font:23px 'Patrick Hand',cursive}
+#liveApp #liveLeaderboard .live-row{border-bottom:1px dashed #d2c2ad;padding:9px 3px}
+#liveApp #liveLeaderboard .live-row strong{font:22px 'Patrick Hand',cursive;color:#a66b83}
+#liveApp #liveTasks .live-card{background:#f8eee2}
+#liveApp #profileQueue .live-card,#liveApp #submissionQueue .live-card{background:#f7e9eb}
+#liveApp .live-grid{grid-template-columns:1fr 1fr}
+#liveApp .live-status{line-height:1.4}
+#liveApp .live-row{margin:8px 0}
+#liveApp .live-btn:active{transform:translate(2px,3px);box-shadow:none}
+@media(max-width:600px){#liveApp{margin:12px;padding:15px}#liveApp .live-grid{grid-template-columns:1fr}#liveApp #liveAvatarGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
 </style>
 <section id="liveApp">
- <div class="heading"><h2>🐹 Семейный аккаунт</h2><small>настоящая общая версия</small></div>
+ <div class="heading"><h2>🐹 Добро пожаловать в семейный клуб</h2><small>общий альбом добрых дел</small></div><p style="font:17px Patrick Hand,cursive;color:#806c69;margin:-6px 0 16px">Здесь копят карму, помогают друг другу и выбирают заслуженные подарки.</p>
  <div id="authPanel" class="live-card">
   <p><b>Войти в семейный клуб или подать заявку</b></p>
   <div class="live-row"><input id="authName" maxlength="24" placeholder="Имя для профиля (при регистрации)"></div>
@@ -90,7 +120,7 @@ renderAvatarPicker();renderPending();render();
   <div id="pendingNotice" class="live-card" hidden>Твоя заявка ещё проверяется. Как только администратор одобрит её, рейтинг станет доступен.</div>
   <div id="approvedPanel" hidden>
    <div class="live-grid">
-    <div class="live-card"><h3>Семейный рейтинг</h3><div id="liveLeaderboard"></div></div>
+    <div class="live-card"><h3>♡ Семейный рейтинг</h3><div id="liveLeaderboard"></div></div>
     <div class="live-card"><h3>Задания</h3><div id="liveTasks"></div></div>
    </div>
   </div>
@@ -112,8 +142,8 @@ renderAvatarPicker();renderPending();render();
  const sb=window.supabase.createClient(SB_URL,SB_KEY);
  const $=id=>document.getElementById(id);
  let chosen=0,profile=null,session=null;
- const hamsters=['🐹','🐹🎀','🐹⭐','🐹🍭','🐹🎂','🐹💗','🐹🕶️','🐹✨','🐹🌈','🐹🧢','🐹🥺','🐹😎'];
- $('liveAvatarGrid').innerHTML=hamsters.map((h,i)=>'<button type="button" data-i="'+i+'" class="'+(i===0?'sel':'')+'">'+h+'</button>').join('');
+ const hamsters=['🐹🎈','🐹🎀','🐹⭐','🐹🍭','🐹🎂','🐹💗','🐹🕶️','🐹✨','🐹🌈','🐹🧢','🐹🥺','🐹😎','🐹🧁','🐹🌸','🐹💤','🐹💧','🐹💕','🐹🤍','🐹🎉','🐹🧢','🐹🍓','🐹🪄','🐹👑','🐹🎁','🐹🥳','🐹😳','🐹😤','🐹🤓','🐹💐'];
+ $('liveAvatarGrid').innerHTML=hamsters.map((h,i)=>'<button type="button" data-i="'+i+'" class="'+(i===0?'sel':'')+'"><span>'+h+'</span><small style="display:block;font:10px Patrick Hand;color:#8d7770">№ '+(i+1)+'</small></button>').join('');
  $('liveAvatarGrid').addEventListener('click',e=>{let b=e.target.closest('button[data-i]');if(!b)return;chosen=+b.dataset.i;document.querySelectorAll('#liveAvatarGrid button').forEach(x=>x.classList.toggle('sel',x===b))});
  const msg=t=>$('authMessage').textContent=t;
  const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -152,7 +182,7 @@ renderAvatarPicker();renderPending();render();
   if(e1||e2)return;
   const scores={};(events||[]).forEach(x=>scores[x.member_id]=(scores[x.member_id]||0)+x.points);
   const sorted=(members||[]).map(m=>({...m,score:scores[m.id]||0})).sort((a,b)=>b.score-a.score);
-  $('liveLeaderboard').innerHTML=sorted.map((m,i)=>'<div class="live-row" style="padding:6px 0;border-bottom:1px dashed #d5c7b2"><span>'+(i+1)+'.</span><b>'+safe(m.display_name)+'</b><strong style="margin-left:auto">'+m.score+' ♡</strong></div>').join('')||'Пока никого нет.';
+  $('liveLeaderboard').innerHTML=sorted.map((m,i)=>'<div class="live-row" style="padding:7px 0;border-bottom:1px dashed #d5c7b2"><span style="font:18px Patrick Hand;color:#a66b83">'+(i+1)+'.</span><span style="font-size:25px">'+(hamsters[m.avatar_id]||'🐹')+'</span><b>'+safe(m.display_name)+'</b><strong style="margin-left:auto">'+m.score+' ♡</strong></div>').join('')||'Пока никого нет.';
   $('scoreMember').innerHTML=sorted.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
  }
  async function loadTasks(){
@@ -163,7 +193,7 @@ renderAvatarPicker();renderPending();render();
  }
  async function loadQueues(){
   const {data:profiles}=await sb.from('profiles').select('id,display_name,avatar_id,created_at').eq('status','pending').order('created_at');
-  $('profileQueue').innerHTML=(profiles||[]).map(p=>'<div class="live-card"><b>'+safe(p.display_name)+'</b> · аватар №'+(p.avatar_id+1)+' <button class="live-btn good" data-approve="'+p.id+'">Одобрить</button> <button class="live-btn" data-reject="'+p.id+'">Отклонить</button></div>').join('')||'Новых заявок нет.';
+  $('profileQueue').innerHTML=(profiles||[]).map(p=>'<div class="live-card"><span style="font-size:25px">'+(hamsters[p.avatar_id]||'🐹')+'</span> <b>'+safe(p.display_name)+'</b> · аватар №'+(p.avatar_id+1)+' <button class="live-btn good" data-approve="'+p.id+'">Одобрить</button> <button class="live-btn" data-reject="'+p.id+'">Отклонить</button></div>').join('')||'Новых заявок нет.';
   $('profileQueue').querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.approve,'approved'));
   $('profileQueue').querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.reject,'rejected'));
   const {data:subs}=await sb.from('submissions').select('id,note,created_at,profiles(display_name),tasks(title,points)').eq('status','pending').order('created_at');
