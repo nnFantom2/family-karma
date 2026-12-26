@@ -262,6 +262,7 @@ body>.wrap{display:none!important}
  async function loadProfileChangeStatus(){
   const {data,error}=await sb.from('profile_change_requests').select('requested_name,status').eq('member_id',profile.id).eq('status','pending').maybeSingle();
   $('profileChangeStatus').textContent=error?'Не удалось проверить статус заявки.':data?'Заявка на изменение профиля ожидает проверки.':'';
+  $('sendProfileChangeBtn').disabled=!!data||!!error;
  }
  $('sendProfileChangeBtn').onclick=async()=>{
   const name=$('profileEditName').value.trim();
