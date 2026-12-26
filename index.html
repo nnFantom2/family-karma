@@ -216,7 +216,7 @@ body>.wrap{display:none!important}
    <h4>Участники семьи и доступ</h4><div id="familyMembersQueue">Загрузка участников…</div>
    <h4>Заявки на вступление</h4><div id="profileQueue"></div>
    <h4>Изменения профиля</h4><div id="profileChangeQueue"></div>
-   <div class="live-row" style="align-items:center"><h4 style="margin:0">Проверка заданий</h4><button class="live-btn alt" id="submissionRefreshBtn" type="button">Обновить заявки</button></div><div id="submissionQueue">Загрузка заявок…</div>
+   <div class="live-row" style="align-items:center;flex-wrap:wrap"><h4 style="margin:0">Проверка заданий</h4><button class="live-btn alt" id="submissionArchiveBtn" type="button">📦 Архив</button><button class="live-btn alt" id="submissionRefreshBtn" type="button">Обновить</button></div><div id="submissionQueue">Загрузка заявок…</div>
    <h4>♡ Вишлисты семьи</h4><div id="wishlistAdminQueue">Загружаем пожелания…</div>
    <h4>Начислить или снять баллы</h4>
    <div class="live-row"><select id="scoreMember"></select><select id="scoreDirection"><option value="add">➕ Начислить</option><option value="subtract">➖ Снять</option></select><input id="scoreDelta" type="number" min="1" max="100" step="1" placeholder="Количество баллов"><input id="scoreReason" maxlength="160" placeholder="За что? (обязательно)"></div>
@@ -499,17 +499,27 @@ body>.wrap{display:none!important}
     await loadTasks();alert('Задание удалено из активного списка. История сохранена.');
   });
  }
+ let submissionArchiveView=false;
  async function loadSubmissionQueue(){
   const box=$('submissionQueue');if(!box)return;
-  box.innerHTML='Обновляем заявки…';
-  const {data,error}=await sb.from('submissions').select('id,note,created_at,member_id,task_id,profiles!submissions_member_id_fkey(display_name),tasks!submissions_task_id_fkey(title,points,task_type)').eq('status','pending').order('created_at',{ascending:true});
-  if(error){box.innerHTML='<div class="live-card">Не удалось загрузить заявки: '+safe(error.message)+'<br><button class="live-btn alt" id="submissionRetryBtn" type="button">Повторить</button></div>';$('submissionRetryBtn').onclick=loadSubmissionQueue;return;}
-  box.innerHTML='<p class="live-status">Ожидают проверки / распределения: '+(data||[]).length+'</p>'+((data||[]).map(s=>{
-    const team=s.tasks?.task_type==='team';
-    return '<div class="live-card"><div class="live-row"><b>'+safe(s.profiles?.display_name||'Участник')+'</b><small>'+new Date(s.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(s.tasks?.title||s.note||'Задание')+'</p><strong>'+(team?'Командное · распределение всем участникам':'Награда +'+(s.tasks?.points||0))+' ♡</strong>'+(team?'<p class="live-status">Итоговые баллы для всех участников задаются кнопкой «Распределить награды всем» в карточке командного задания.</p>':'<div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div>')+'</div>';
+  const archiveBtn=$('submissionArchiveBtn');
+  if(archiveBtn){archiveBtn.textContent=submissionArchiveView?'↩ К проверке':'📦 Архив';archiveBtn.onclick=async()=>{submissionArchiveView=!submissionArchiveView;await loadSubmissionQueue();};}
+  box.innerHTML=submissionArchiveView?'Загружаем архив…':'Обновляем заявки…';
+  let query=sb.from('submissions').select('id,note,created_at,member_id,task_id,status,profiles!submissions_member_id_fkey(display_name),tasks!submissions_task_id_fkey(title,points,task_type)');
+  query=submissionArchiveView?query.in('status',['approved','rejected']):query.eq('status','pending');
+  const {data,error}=await query.order('created_at',{ascending:!submissionArchiveView});
+  if(error){box.innerHTML='<div class="live-card">Не удалось загрузить '+(submissionArchiveView?'архив':'заявки')+': '+safe(error.message)+'<br><button class="live-btn alt" id="submissionRetryBtn" type="button">Повторить</button></div>';$('submissionRetryBtn').onclick=loadSubmissionQueue;return;}
+  if(submissionArchiveView){
+    const statusLabel={approved:'Подтверждено ✓',rejected:'Отклонено'};
+    box.innerHTML='<p class="live-status">В архиве: '+(data||[]).length+' завершённых заявок. История сохранена и не влияет на активную очередь.</p>'+((data||[]).map(item=>'<div class="live-card"><div class="live-row"><b>'+safe(item.profiles?.display_name||'Участник')+'</b><small>'+new Date(item.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(item.tasks?.title||item.note||'Задание')+'</p><div class="live-row" style="justify-content:space-between"><strong>'+(statusLabel[item.status]||item.status)+'</strong><span>'+(item.tasks?.task_type==='individual'?'Индивидуальное':item.tasks?.task_type==='team'?'Командное':'На правильность')+'</span></div><small>'+safe(item.note||'')+'</small></div>').join('')||'Архив пока пуст.');
+    return;
+  }
+  box.innerHTML='<p class="live-status">Ожидают проверки / распределения: '+(data||[]).length+'</p>'+((data||[]).map(item=>{
+    const team=item.tasks?.task_type==='team';
+    return '<div class="live-card"><div class="live-row"><b>'+safe(item.profiles?.display_name||'Участник')+'</b><small>'+new Date(item.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(item.tasks?.title||item.note||'Задание')+'</p><strong>'+(team?'Командное · распределение всем участникам':'Награда +'+(item.tasks?.points||0))+' ♡</strong>'+(team?'<p class="live-status">Итоговые баллы для всех участников задаются кнопкой «Распределить награды всем» в карточке командного задания.</p>':'<div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+item.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+item.id+'">Отклонить</button></div>')+'</div>';
   }).join('')||'Нет заявок на проверку.');
-  box.querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
-  box.querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
+  box.querySelectorAll('[data-subapprove]').forEach(button=>button.onclick=()=>reviewSubmission(button.dataset.subapprove,true));
+  box.querySelectorAll('[data-subreject]').forEach(button=>button.onclick=()=>reviewSubmission(button.dataset.subreject,false));
  }
  async function loadQueues(){
   const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
