@@ -450,9 +450,19 @@ body>.wrap{display:none!important}
  }
  async function loadTasks(){
   const {data,error}=await sb.from('tasks').select('*').eq('active',true).order('created_at');
-  if(error)return;
-  $('liveTasks').innerHTML=(data||[]).map(t=>'<div class="live-card"><b>'+safe(t.title)+'</b> <strong>+'+t.points+'</strong><p>'+safe(t.description)+'</p><button class="live-btn" data-task="'+t.id+'">Отправить на проверку</button></div>').join('')||'Активных заданий пока нет.';
-  $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('submissions').insert({member_id:profile.id,task_id:b.dataset.task,note:'Выполнено'});b.disabled=false;if(error)alert('Не удалось отправить задание: '+error.message);else{alert('Заявка отправлена администратору на проверку!');if(profile.role==='admin')await loadQueues()}});
+  if(error){$('liveTasks').innerHTML='<div class="live-card">Не удалось загрузить задания: '+safe(error.message)+'</div>';return;}
+  $('liveTasks').innerHTML=(data||[]).map(t=>'<div class="live-card"><div class="live-row" style="justify-content:space-between"><b>'+safe(t.title)+'</b><strong>+'+t.points+' ♡</strong></div><p>'+safe(t.description||'')+'</p><div class="live-row"><button class="live-btn" data-task="'+t.id+'">Отправить на проверку</button>'+(profile?.role==='admin'?'<button class="live-btn alt" data-task-delete="'+t.id+'">Удалить задание</button>':'')+'</div></div>').join('')||'Активных заданий пока нет.';
+  $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('submissions').insert({member_id:profile.id,task_id:b.dataset.task,note:'Выполнено'});b.disabled=false;if(error)alert('Не удалось отправить задание: '+error.message);else{alert('Заявка отправлена администратору на проверку!');if(profile.role==='admin')await loadSubmissionQueue()}});
+  $('liveTasks').querySelectorAll('[data-task-delete]').forEach(b=>b.onclick=async()=>{const task=(data||[]).find(t=>t.id===b.dataset.taskDelete);if(!task||!confirm('Убрать задание «'+task.title+'» из списка? Старые заявки и история сохранятся.'))return;b.disabled=true;const {error}=await sb.from('tasks').update({active:false}).eq('id',task.id).eq('active',true);b.disabled=false;if(error){alert('Не удалось удалить задание: '+error.message);return;}await loadTasks();alert('Задание удалено из активного списка. История сохранена.')});
+ }
+ async function loadSubmissionQueue(){
+  const box=$('submissionQueue');if(!box)return;
+  box.innerHTML='Обновляем заявки…';
+  const {data,error}=await sb.from('submissions').select('id,note,created_at,member_id,task_id,profiles!submissions_member_id_fkey(display_name),tasks!submissions_task_id_fkey(title,points)').eq('status','pending').order('created_at',{ascending:true});
+  if(error){box.innerHTML='<div class="live-card">Не удалось загрузить заявки: '+safe(error.message)+'<br><button class="live-btn alt" id="submissionRetryBtn" type="button">Повторить</button></div>';$('submissionRetryBtn').onclick=loadSubmissionQueue;return;}
+  box.innerHTML='<p class="live-status">Ожидают проверки: '+(data||[]).length+'</p>'+((data||[]).map(s=>'<div class="live-card"><div class="live-row"><b>'+safe(s.profiles?.display_name||'Участник')+'</b><small>'+new Date(s.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(s.tasks?.title||s.note||'Задание')+'</p><strong>+'+(s.tasks?.points||0)+' ♡</strong><div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div></div>').join('')||'Нет заявок на проверку.');
+  box.querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
+  box.querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
  }
  async function loadQueues(){
   const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
@@ -499,10 +509,7 @@ body>.wrap{display:none!important}
   $('profileChangeQueue').querySelectorAll('[data-pchange-reject]').forEach(b=>b.onclick=()=>reviewProfileChange(b.dataset.pchangeReject,false));
   const {data:wishes,error:wishlistError}=await sb.from('wishlists').select('member_id,wishes,updated_at,profiles(display_name,avatar_id)').order('updated_at',{ascending:false});
   $('wishlistAdminQueue').innerHTML=wishlistError?'<p>'+safe(wishlistError.message)+'</p>':(wishes||[]).map(w=>'<div class="live-card"><div class="live-row"><b>'+avatarHtml(w.profiles?.avatar_id,34)+' '+safe(w.profiles?.display_name||'Участник')+'</b><small>'+new Date(w.updated_at).toLocaleDateString('ru-RU')+'</small></div><p style="white-space:pre-wrap;margin:8px 0">'+safe(w.wishes||'Пока без пожеланий')+'</p></div>').join('')||'Пока никто не добавил пожелания.';
-   const {data:subs,error:subsError}=await sb.from('submissions').select('id,note,created_at,profiles(display_name),tasks(title,points)').eq('status','pending').order('created_at');
-   $('submissionQueue').innerHTML=subsError?'<div class="live-card">Не удалось загрузить заявки: '+safe(subsError.message)+'</div>':(subs||[]).map(s=>'<div class="live-card"><div class="live-row"><b>'+safe(s.profiles?.display_name||'Участник')+'</b><small>'+new Date(s.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(s.tasks?.title||s.note)+'</p><strong>+'+(s.tasks?.points||0)+' ♡</strong><div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div></div>').join('')||'Нет заявок на проверку.';
-   $('submissionQueue').querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
-   $('submissionQueue').querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
+   await loadSubmissionQueue();
   }
  function renderProfileAvatarPicker(){
   const el=$('profileEditGrid');if(!el)return;
@@ -538,6 +545,7 @@ body>.wrap{display:none!important}
   if(error)return alert(error.message);
   await loadQueues();await loadFamily();await loadScoreAudit();
  }
+ $('submissionRefreshBtn').onclick=loadSubmissionQueue;
  $('inviteMemberBtn').onclick=async()=>{
   const display_name=$('inviteName').value.trim(),email=$('inviteEmail').value.trim();
   if(display_name.length<2||display_name.length>24)return alert('Имя должно содержать от 2 до 24 символов.');
