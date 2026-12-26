@@ -206,6 +206,12 @@ body>.wrap{display:none!important}
     <div class="live-row"><button class="live-btn good" id="createBackupBtn" type="button">Создать резервную копию</button><a id="backupDownloadLink" class="live-btn alt" hidden download style="display:inline-block;text-decoration:none">⬇️ Скачать JSON</a></div>
     <p id="backupStatus" class="live-status" aria-live="polite">Архив формируется прямо в браузере и никуда не отправляется.</p>
    </div>
+   <h4>🩺 Проверка состояния FAMILY KARMA</h4>
+   <div class="live-card">
+    <p class="live-status">Быстрая диагностика данных: заявки, задания, участники, журнал баллов и месячный архив. Проверка только читает базу — ничего не меняет.</p>
+    <div class="live-row"><button class="live-btn alt" id="familyHealthCheckBtn" type="button">Проверить систему</button><span id="familyHealthUpdated" class="live-status"></span></div>
+    <div id="familyHealthResult" aria-live="polite">Проверка ещё не запускалась.</div>
+   </div>
    <h4>🏁 Завершение месяца</h4>
    <div class="live-card">
     <p class="live-status">Сохрани итоги текущего периода в архив и начни новый месячный зачёт. После закрытия текущие балансы всех участников обнулятся, а история начислений и списаний останется.</p>
@@ -593,6 +599,58 @@ body>.wrap{display:none!important}
   $('wishlistAdminQueue').innerHTML=wishlistError?'<p>'+safe(wishlistError.message)+'</p>':(wishes||[]).map(w=>'<div class="live-card"><div class="live-row"><b>'+avatarHtml(w.profiles?.avatar_id,34)+' '+safe(w.profiles?.display_name||'Участник')+'</b><small>'+new Date(w.updated_at).toLocaleDateString('ru-RU')+'</small></div><p style="white-space:pre-wrap;margin:8px 0">'+safe(w.wishes||'Пока без пожеланий')+'</p></div>').join('')||'Пока никто не добавил пожелания.';
    await loadSubmissionQueue();
   }
+
+
+ async function runFamilyHealthCheck(){
+  const button=$('familyHealthCheckBtn'),box=$('familyHealthResult'),updated=$('familyHealthUpdated');
+  button.disabled=true;box.textContent='Проверяем таблицы и связи…';
+  try{
+   const [profilesResult,tasksResult,submissionsResult,eventsResult,periodsResult]=await Promise.all([
+    fetchAllRows(()=>sb.from('profiles').select('id,display_name,status,role').order('id',{ascending:true})),
+    fetchAllRows(()=>sb.from('tasks').select('id,title,active,task_type').order('id',{ascending:true})),
+    fetchAllRows(()=>sb.from('submissions').select('id,task_id,member_id,status,created_at').order('created_at',{ascending:true}).order('id',{ascending:true})),
+    fetchAllRows(()=>sb.from('score_events').select('id,member_id,created_by,points,reason,created_at').order('created_at',{ascending:true}).order('id',{ascending:true})),
+    fetchAllRows(()=>sb.from('monthly_periods').select('id,period_start,period_end,closed_at').order('closed_at',{ascending:false}))
+   ]);
+   const failed=[profilesResult,tasksResult,submissionsResult,eventsResult,periodsResult].find(x=>x.error);
+   if(failed)throw failed.error;
+   const profiles=profilesResult.data||[],tasks=tasksResult.data||[],subs=submissionsResult.data||[],events=eventsResult.data||[],periods=periodsResult.data||[];
+   const profileById=new Map(profiles.map(x=>[x.id,x])),taskById=new Map(tasks.map(x=>[x.id,x]));
+   const duplicatePending=[],duplicateApproved=[],inactiveTaskPending=[],unapprovedPending=[],missingReferences=[];
+   const groups=new Map();
+   for(const s of subs){
+    if(!s.task_id||!taskById.has(s.task_id)||!profileById.has(s.member_id))missingReferences.push(s);
+    if(s.status==='pending'&&profileById.get(s.member_id)?.status!=='approved')unapprovedPending.push(s);
+    if(s.status==='pending'&&taskById.has(s.task_id)&&!taskById.get(s.task_id).active)inactiveTaskPending.push(s);
+    if(['pending','approved'].includes(s.status)){
+     const key=s.task_id+'|'+s.member_id+'|'+s.status;
+     groups.set(key,(groups.get(key)||0)+1);
+    }
+   }
+   for(const [key,count] of groups){
+    if(count<2)continue;
+    const [taskId,memberId,status]=key.split('|');
+    (status==='pending'?duplicatePending:duplicateApproved).push({task:taskById.get(taskId)?.title||'Задание',member:profileById.get(memberId)?.display_name||'Участник',count});
+   }
+   const approved=profiles.filter(x=>x.status==='approved').length,pendingProfiles=profiles.filter(x=>x.status==='pending').length;
+   const activeTasks=tasks.filter(x=>x.active).length,activeTeam=tasks.filter(x=>x.active&&x.task_type==='team').length;
+   const pendingSubs=subs.filter(x=>x.status==='pending').length,approvedSubs=subs.filter(x=>x.status==='approved').length,rejectedSubs=subs.filter(x=>x.status==='rejected').length;
+   const ledgerNet=events.reduce((sum,e)=>sum+Number(e.points||0),0);
+   const serious=duplicateApproved.length+duplicatePending.length+missingReferences.length;
+   const attention=inactiveTaskPending.length+unapprovedPending.length;
+   const state=serious?'Нужна проверка данных':attention?'Есть задачи для внимания':'Критичных несоответствий не найдено';
+   const tone=serious?'#a24e55':attention?'#9a7436':'#5f8b65';
+   const stat=(label,value)=>'<div class="live-card"><small>'+label+'</small><strong style="display:block;font-size:21px">'+value+'</strong></div>';
+   const issue=(title,rows)=>rows.length?'<div class="live-card"><b>'+title+' · '+rows.length+'</b><ul>'+rows.slice(0,8).map(x=>'<li>'+safe(x.task||x.member||'Запись')+(x.member?' · '+safe(x.member):'')+(x.count?' · '+x.count+' записей':'')+'</li>').join('')+(rows.length>8?'<li>И ещё '+(rows.length-8)+'</li>':'')+'</ul></div>':'';
+   box.innerHTML='<div class="live-card"><strong style="color:'+tone+'">'+state+'</strong><p class="live-status">Проверено '+profiles.length+' профилей, '+tasks.length+' заданий, '+subs.length+' заявок и '+events.length+' операций.</p></div><div class="live-grid">'+
+    stat('Участники с доступом',approved)+stat('Ожидают вступления',pendingProfiles)+stat('Активные задания',activeTasks)+stat('Ожидают проверки',pendingSubs)+stat('Подтверждено заявок',approvedSubs)+stat('Отклонено заявок',rejectedSubs)+stat('Операций в журнале',events.length)+stat('Суммарный баланс семьи',ledgerNet+' ♡')+'</div>'+
+    '<div class="live-card"><b>Месячный архив</b><p class="live-status">'+(periods.length?'Закрытых периодов: '+periods.length+' · последнее закрытие: '+new Date(periods[0].closed_at).toLocaleString('ru-RU'):'Месячный архив пока пуст.')+'</p><p class="live-status">Активных командных заданий: '+activeTeam+'</p></div>'+
+    issue('Повторяющиеся ожидающие заявки',duplicatePending)+issue('Повторные подтверждения одного задания',duplicateApproved)+issue('Заявки по архивным заданиям',inactiveTaskPending)+issue('Заявки неактивных участников',unapprovedPending)+issue('Потерянные связи участник/задание',missingReferences);
+   updated.textContent='Проверено: '+new Date().toLocaleString('ru-RU');
+  }catch(error){box.textContent='Не удалось завершить диагностику: '+(error?.message||String(error));}
+  finally{button.disabled=false;}
+ }
+ $('familyHealthCheckBtn').addEventListener('click',runFamilyHealthCheck);
 
  async function createFamilyBackup(){
   const button=$('createBackupBtn'),status=$('backupStatus'),link=$('backupDownloadLink');
