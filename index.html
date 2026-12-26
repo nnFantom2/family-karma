@@ -158,6 +158,14 @@ body>.wrap{display:none!important}
   </div>
   <div id="adminPanel" class="live-card" hidden>
    <h3>🛠 Панель модератора</h3>
+   <h4>👨‍👩‍👧‍👦 Управление семьёй</h4>
+   <div class="live-card">
+    <p class="live-status">Добавь участника по email — ему придёт приглашение для входа. После регистрации он появится в заявках на вступление.</p>
+    <div class="live-row"><input id="inviteName" maxlength="24" placeholder="Имя участника"><input id="inviteEmail" type="email" placeholder="Электронная почта"></div>
+    <button class="live-btn good" id="inviteMemberBtn" style="margin-top:9px">Отправить приглашение</button>
+    <p id="inviteMemberStatus" class="live-status"></p>
+   </div>
+   <h4>Участники семьи и доступ</h4><div id="familyMembersQueue">Загрузка участников…</div>
    <h4>Заявки на вступление</h4><div id="profileQueue"></div>
    <h4>Изменения профиля</h4><div id="profileChangeQueue"></div>
    <h4>Проверка заданий</h4><div id="submissionQueue"></div>
@@ -256,6 +264,16 @@ body>.wrap{display:none!important}
   $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('submissions').insert({member_id:profile.id,task_id:b.dataset.task,note:'Выполнено'});b.disabled=false;alert(error?error.message:'Заявка отправлена администратору!')});
  }
  async function loadQueues(){
+  const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
+  $('familyMembersQueue').innerHTML=membersError?'<p>'+safe(membersError.message)+'</p>':(members||[]).map(m=>'<div class="live-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>'+avatarHtml(m.avatar_id,38)+'</span><span style="flex:1;min-width:120px"><b>'+safe(m.display_name)+'</b><small style="display:block">'+(m.role==='admin'?'Администратор':m.status==='approved'?'Доступ активен':'Ожидает одобрения')+'</small></span>'+(m.role==='admin'?'': '<button class="live-btn" data-remove-member="'+m.id+'">Удалить доступ</button>')+'</div>').join('')||'Пока нет участников.';
+  $('familyMembersQueue').querySelectorAll('[data-remove-member]').forEach(b=>b.onclick=async()=>{
+    const member=members.find(x=>x.id===b.dataset.removeMember);
+    if(!member||!confirm('Удалить аккаунт '+member.display_name+'? Это отзовёт доступ и удалит его профиль, историю баллов, заявки и вишлист. Действие необратимо.'))return;
+    b.disabled=true;
+    const {data,error}=await sb.functions.invoke('family-member-admin',{body:{action:'delete',member_id:member.id}});
+    if(error||data?.error){alert(data?.error||error.message);b.disabled=false;return}
+    await loadFamily();await loadQueues();
+  });
   const {data:profiles}=await sb.from('profiles').select('id,display_name,avatar_id,created_at').eq('status','pending').order('created_at');
   $('profileQueue').innerHTML=(profiles||[]).map(p=>'<div class="live-card"><span style="font-size:25px">'+avatarHtml(p.avatar_id,38)+'</span> <b>'+safe(p.display_name)+'</b> · аватар №'+(p.avatar_id+1)+' <button class="live-btn good" data-approve="'+p.id+'">Одобрить</button> <button class="live-btn" data-reject="'+p.id+'">Отклонить</button></div>').join('')||'Новых заявок нет.';
   $('profileQueue').querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.approve,'approved'));
@@ -307,6 +325,17 @@ body>.wrap{display:none!important}
   if(error)return alert(error.message);
   await loadQueues();await loadFamily();
  }
+ $('inviteMemberBtn').onclick=async()=>{
+  const display_name=$('inviteName').value.trim(),email=$('inviteEmail').value.trim();
+  if(display_name.length<2||display_name.length>24)return alert('Имя должно содержать от 2 до 24 символов.');
+  if(!email)return alert('Укажи email участника.');
+  $('inviteMemberBtn').disabled=true;$('inviteMemberStatus').textContent='Отправляем приглашение…';
+  const {data,error}=await sb.functions.invoke('family-member-admin',{body:{action:'invite',email,display_name,avatar_id:0}});
+  $('inviteMemberBtn').disabled=false;
+  if(error||data?.error){$('inviteMemberStatus').textContent='Ошибка: '+(data?.error||error.message);return}
+  $('inviteMemberStatus').textContent='Приглашение отправлено на '+email+'. После регистрации проверь заявку на вступление.';
+  $('inviteName').value='';$('inviteEmail').value='';await loadQueues();
+ };
  $('saveWishlistBtn').onclick=async()=>{
   const wishes=$('wishlistText').value.trim();
   if(wishes.length>1200)return alert('Вишлист не должен превышать 1200 символов.');
