@@ -96,7 +96,7 @@ body>.wrap{display:none!important}
 #liveApp #authPanel{background:#fff8eb;border:1px solid #d8c8b3;box-shadow:4px 5px 0 #c6b79f;padding:20px}
 #liveApp #authPanel>p:first-child{font:22px 'Patrick Hand',cursive}
 #liveApp #liveAvatarGrid{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-#liveApp #liveAvatarGrid button{min-height:70px;border:1px solid #ddcdbb;background:#f6eadf;border-radius:3px;padding:6px;font-size:32px;box-shadow:2px 2px 0 #d3c3b0}
+#liveApp .fk-avatar{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;overflow:hidden;border-radius:50%;background:#fffaf4;border:1px solid #e8d7c7;box-sizing:border-box;vertical-align:middle}#liveApp .fk-avatar img{display:block;width:100%;height:100%;object-fit:contain;padding:0;margin:0}#liveApp #liveAvatarGrid button,#liveApp #profileEditGrid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;overflow:hidden}#liveApp #liveAvatarGrid button .fk-avatar,#liveApp #profileEditGrid button .fk-avatar{margin:0 auto} #liveApp #liveAvatarGrid button{min-height:70px;border:1px solid #ddcdbb;background:#f6eadf;border-radius:3px;padding:6px;font-size:32px;box-shadow:2px 2px 0 #d3c3b0}
 #liveApp #liveAvatarGrid button.sel{border:2px solid #ae7187;background:#f3d9e0;transform:rotate(-2deg)}
 #liveApp #memberPanel{background:#e8d9c8;padding:14px;border:1px dashed #bca990}
 #liveApp #memberGreeting{font:23px 'Patrick Hand',cursive}
@@ -149,6 +149,17 @@ body>.wrap{display:none!important}
     <div class="live-card"><h3>♡ Семейный рейтинг</h3><div id="liveLeaderboard"></div></div>
     <div class="live-card"><h3>Задания</h3><div id="liveTasks"></div></div>
     <div class="live-card"><h3>🎁 Подарки сезона</h3><div id="liveGifts">Загружаем подарки…</div></div>
+    <div class="live-card" id="familyAuditCard">
+     <h3>📊 Общая история кармы семьи</h3>
+     <p class="live-status">Всем участникам видна общая история: кто получил или потерял баллы, сколько, за что и кто внёс запись.</p>
+     <div id="auditTotals" class="live-grid"><div>Загружаем сводку…</div></div>
+     <div class="live-row" style="margin:12px 0">
+      <select id="auditMemberFilter" aria-label="Фильтр по участнику"><option value="">Все участники</option></select>
+      <select id="auditTypeFilter" aria-label="Фильтр по операции"><option value="all">Все операции</option><option value="plus">Только начисления</option><option value="minus">Только списания</option></select>
+      <button class="live-btn alt" id="auditRefreshBtn" type="button">Обновить</button>
+     </div>
+     <div id="auditEntries">Загружаем журнал…</div>
+    </div>
     <div class="live-card" id="wishlistCard">
      <h3>♡ Мой вишлист</h3>
      <p class="live-status">Напиши, какой подарок тебе хотелось бы получить. Можно несколько идей — каждая с новой строки. Вишлист видишь только ты и администратор.</p>
@@ -175,17 +186,6 @@ body>.wrap{display:none!important}
    <h4>Начислить или снять баллы</h4>
    <div class="live-row"><select id="scoreMember"></select><input id="scoreDelta" type="number" placeholder="+ / −"><input id="scoreReason" placeholder="Причина начисления"></div>
    <button class="live-btn good" id="scoreBtn" style="margin-top:8px">Записать в историю</button>
-   <h4>📊 Общий аудит баллов</h4>
-   <div class="live-card">
-    <p class="live-status">Полная история начислений и списаний по всей семье: кто получил баллы, сколько, за что и кто подтвердил операцию.</p>
-    <div id="auditTotals" class="live-grid"><div>Загружаем сводку…</div></div>
-    <div class="live-row" style="margin:12px 0">
-     <select id="auditMemberFilter" aria-label="Фильтр по участнику"><option value="">Все участники</option></select>
-     <select id="auditTypeFilter" aria-label="Фильтр по операции"><option value="all">Все операции</option><option value="plus">Только начисления</option><option value="minus">Только списания</option></select>
-     <button class="live-btn alt" id="auditRefreshBtn" type="button">Обновить</button>
-    </div>
-    <div id="auditEntries">Загружаем журнал…</div>
-   </div>
    <h4>Создать задание</h4><div class="live-row"><input id="taskTitle" placeholder="Название задания"><input id="taskPoints" type="number" placeholder="Баллы"></div><input id="taskDesc" placeholder="Описание" style="width:100%;margin-top:8px"><button class="live-btn" id="taskAddBtn" style="margin-top:8px">Добавить задание</button>
    <p class="live-status">Все действия проверяются базой данных. История начислений не редактируется задним числом.</p>
   </div>
@@ -199,12 +199,12 @@ body>.wrap{display:none!important}
  let chosen=0,profile=null,session=null,chosenProfileAvatar=0;
  const hamsterSvg=(i)=>{
   const hats=['<path d="M47 35 L58 7 L72 35Z" fill="#f3a5bb" stroke="#222" stroke-width="2"/><path d="M52 25h15" stroke="#f4d36a" stroke-width="6"/>','<path d="M48 22q10-18 20 0q-10 9-20 0" fill="#d78da7" stroke="#222" stroke-width="2"/>','<path d="M45 32q13-20 27 0" fill="none" stroke="#e8bd54" stroke-width="6"/>','<circle cx="60" cy="14" r="8" fill="#f0c85c" stroke="#222" stroke-width="2"/>'];
-  const extras=['<path d="M38 52q22 17 44 0" fill="none" stroke="#d88ca5" stroke-width="3"/>','<path d="M38 50h44" stroke="#e9b9c9" stroke-width="5"/>','<rect x="34" y="39" width="20" height="13" rx="3" fill="none" stroke="#222" stroke-width="3"/><rect x="66" y="39" width="20" height="13" rx="3" fill="none" stroke="#222" stroke-width="3"/><path d="M54 45h12" stroke="#222" stroke-width="3"/>','<path d="M25 29l8-6 7 6M80 29l8-6 7 6" fill="none" stroke="#e5a0b7" stroke-width="3"/>'];
+  const extras=['<path d="M38 78q22 14 44 0" fill="none" stroke="#d88ca5" stroke-width="3"/>','<circle cx="27" cy="73" r="4" fill="#ef9db7"/><circle cx="93" cy="73" r="4" fill="#ef9db7"/>','<path d="M25 29l8-6 7 6M80 29l8-6 7 6" fill="none" stroke="#e5a0b7" stroke-width="3"/>','<path d="M46 91q14 8 28 0" fill="none" stroke="#e5a0b7" stroke-width="4" stroke-linecap="round"/>'];
   const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><path d="M13 105Q8 74 25 43Q38 17 60 17Q84 17 97 44Q113 75 107 105Q84 116 60 116Q34 116 13 105Z" fill="#fffdf8" stroke="#252222" stroke-width="3" stroke-linejoin="round"/>'+hats[i%4]+'<ellipse cx="39" cy="54" rx="7" ry="10" fill="#171515"/><ellipse cx="81" cy="54" rx="7" ry="10" fill="#171515"/><circle cx="41" cy="51" r="2" fill="white"/><circle cx="83" cy="51" r="2" fill="white"/><path d="M52 70q8-10 16 0q-8 9-16 0" fill="#ef9db7" stroke="#222" stroke-width="2"/><path d="M60 79q-4 9-12 5M60 79q4 9 12 5" fill="none" stroke="#222" stroke-width="2.5" stroke-linecap="round"/><path d="M34 75q-8 4-11-2M86 75q8 4 11-2" fill="none" stroke="#e9a6b8" stroke-width="3" stroke-linecap="round"/>'+extras[i%4]+'</svg>';
   return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg);
  };
  const hamsters=Array.from({length:29},(_,i)=>hamsterSvg(i));
- const avatarHtml=(id,size=34)=>'<img alt="Хомячок" src="'+hamsters[Number(id)||0]+'" style="width:'+size+'px;height:'+size+'px;object-fit:contain;vertical-align:middle;border-radius:50%;background:#fffaf4;border:1px solid #e8d7c7;padding:2px">';
+  const avatarHtml=(id,size=34)=>'<span class="fk-avatar" style="width:'+size+'px;height:'+size+'px"><img alt="Хомячок" src="'+hamsters[Math.max(0,Math.min(28,Number(id)||0))]+'"></span>';
 
  $('liveAvatarGrid').innerHTML=hamsters.map((h,i)=>'<button type="button" data-i="'+i+'" class="'+(i===0?'sel':'')+'"><span>'+avatarHtml(i,58)+'</span><small style="display:block;font:10px Patrick Hand;color:#8d7770">№ '+(i+1)+'</small></button>').join('');
  $('liveAvatarGrid').addEventListener('click',e=>{let b=e.target.closest('button[data-i]');if(!b)return;chosen=+b.dataset.i;document.querySelectorAll('#liveAvatarGrid button').forEach(x=>x.classList.toggle('sel',x===b))});
@@ -254,8 +254,8 @@ body>.wrap{display:none!important}
   $('pendingNotice').hidden=p.status!=='pending';
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
   $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
-  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData()}
-  if(p.role==='admin'&&p.status==='approved'){await loadQueues();await loadScoreAudit()}
+  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData();await loadScoreAudit()}
+  if(p.role==='admin'&&p.status==='approved'){await loadQueues()}
  }
  async function loadFamily(){
   const [{data:members,error:e1},{data:events,error:e2}]=await Promise.all([
@@ -316,7 +316,7 @@ body>.wrap{display:none!important}
   const {data,error}=await sb.from('tasks').select('*').eq('active',true).order('created_at');
   if(error)return;
   $('liveTasks').innerHTML=(data||[]).map(t=>'<div class="live-card"><b>'+safe(t.title)+'</b> <strong>+'+t.points+'</strong><p>'+safe(t.description)+'</p><button class="live-btn" data-task="'+t.id+'">Отправить на проверку</button></div>').join('')||'Активных заданий пока нет.';
-  $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('submissions').insert({member_id:profile.id,task_id:b.dataset.task,note:'Выполнено'});b.disabled=false;alert(error?error.message:'Заявка отправлена администратору!')});
+  $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('submissions').insert({member_id:profile.id,task_id:b.dataset.task,note:'Выполнено'});b.disabled=false;if(error)alert('Не удалось отправить задание: '+error.message);else{alert('Заявка отправлена администратору на проверку!');if(profile.role==='admin')await loadQueues()}});
  }
  async function loadQueues(){
   const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
@@ -353,12 +353,11 @@ body>.wrap{display:none!important}
   $('profileChangeQueue').querySelectorAll('[data-pchange-reject]').forEach(b=>b.onclick=()=>reviewProfileChange(b.dataset.pchangeReject,false));
   const {data:wishes,error:wishlistError}=await sb.from('wishlists').select('member_id,wishes,updated_at,profiles(display_name,avatar_id)').order('updated_at',{ascending:false});
   $('wishlistAdminQueue').innerHTML=wishlistError?'<p>'+safe(wishlistError.message)+'</p>':(wishes||[]).map(w=>'<div class="live-card"><div class="live-row"><b>'+avatarHtml(w.profiles?.avatar_id,34)+' '+safe(w.profiles?.display_name||'Участник')+'</b><small>'+new Date(w.updated_at).toLocaleDateString('ru-RU')+'</small></div><p style="white-space:pre-wrap;margin:8px 0">'+safe(w.wishes||'Пока без пожеланий')+'</p></div>').join('')||'Пока никто не добавил пожелания.';
-  const {data:subs}=await sb.from('submissions').select('id,note,created_at,profiles(display_name),tasks(title,points)').eq('status','pending').order('created_at');
-  $('submissionQueue').innerHTML=(subs||[]).map(s=>'<div class="live-card"><b>'+safe(s.profiles?.display_name||'Участник')+'</b>: '+safe(s.tasks?.title||s.note)+' (+'+(s.tasks?.points||0)+') <button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button> <button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div>').join('')||'Нет заявок на задания.';
-  $('submissionQueue').querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
-  $('submissionQueue').querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
- }
-
+   const {data:subs,error:subsError}=await sb.from('submissions').select('id,note,created_at,profiles(display_name),tasks(title,points)').eq('status','pending').order('created_at');
+   $('submissionQueue').innerHTML=subsError?'<div class="live-card">Не удалось загрузить заявки: '+safe(subsError.message)+'</div>':(subs||[]).map(s=>'<div class="live-card"><div class="live-row"><b>'+safe(s.profiles?.display_name||'Участник')+'</b><small>'+new Date(s.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(s.tasks?.title||s.note)+'</p><strong>+'+(s.tasks?.points||0)+' ♡</strong><div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div></div>').join('')||'Нет заявок на проверку.';
+   $('submissionQueue').querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
+   $('submissionQueue').querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
+  }
  function renderProfileAvatarPicker(){
   const el=$('profileEditGrid');if(!el)return;
   el.innerHTML=hamsters.map((h,i)=>'<button type="button" data-profile-avatar="'+i+'" class="'+(i===chosenProfileAvatar?'sel':'')+'">'+avatarHtml(i,58)+'<small>№ '+(i+1)+'</small></button>').join('');
