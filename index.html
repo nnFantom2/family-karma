@@ -200,6 +200,12 @@ body>.wrap{display:none!important}
   </div>
   <div id="adminPanel" class="live-card" hidden>
    <h3>🛠 Панель модератора</h3>
+   <h4>🛟 Резервная копия семьи</h4>
+   <div class="live-card">
+    <p class="live-status">Скачай локальную копию данных FAMILY KARMA: участников, заданий, заявок, истории кармы, месячных итогов, уведомлений и вишлистов. Пароли, PIN-коды и ключи push-подписок в архив не включаются.</p>
+    <div class="live-row"><button class="live-btn good" id="createBackupBtn" type="button">Создать резервную копию</button><a id="backupDownloadLink" class="live-btn alt" hidden download style="display:inline-block;text-decoration:none">⬇️ Скачать JSON</a></div>
+    <p id="backupStatus" class="live-status" aria-live="polite">Архив формируется прямо в браузере и никуда не отправляется.</p>
+   </div>
    <h4>🏁 Завершение месяца</h4>
    <div class="live-card">
     <p class="live-status">Сохрани итоги текущего периода в архив и начни новый месячный зачёт. После закрытия текущие балансы всех участников обнулятся, а история начислений и списаний останется.</p>
@@ -252,6 +258,16 @@ body>.wrap{display:none!important}
  $('liveAvatarGrid').addEventListener('click',e=>{let b=e.target.closest('button[data-i]');if(!b)return;chosen=+b.dataset.i;document.querySelectorAll('#liveAvatarGrid button').forEach(x=>x.classList.toggle('sel',x===b))});
  const msg=t=>$('authMessage').textContent=t;
  const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ async function fetchAllRows(makeQuery,pageSize=1000){
+  const rows=[];
+  for(let offset=0;offset<100000;offset+=pageSize){
+   const {data,error}=await makeQuery().range(offset,offset+pageSize-1);
+   if(error)return {data:null,error};
+   const page=data||[];rows.push(...page);
+   if(page.length<pageSize)return {data:rows,error:null};
+  }
+  return {data:null,error:new Error('Достигнут предел безопасной выгрузки 100 000 строк. Раздели архив на несколько периодов.')};
+ }
  async function signUp(){
   const login_name=$('authLogin').value.trim().toLowerCase(),pin=$('authPin').value,name=$('authName').value.trim();
   if(name.length<2)return msg('Укажи имя длиной от 2 символов.');
@@ -301,11 +317,12 @@ body>.wrap{display:none!important}
   if(p.role==='admin'&&p.status==='approved'){await loadQueues();await loadTeamTaskHistory()}
  }
  async function loadFamily(){
-  const [{data:members,error:e1},{data:events,error:e2}]=await Promise.all([
+  const [memberResult,eventResult]=await Promise.all([
    sb.from('profiles').select('id,display_name,avatar_id').eq('status','approved'),
-   sb.from('score_events').select('member_id,points')
+   fetchAllRows(()=>sb.from('score_events').select('member_id,points').order('created_at',{ascending:true}).order('id',{ascending:true}))
   ]);
-  if(e1||e2)return;
+  const {data:members,error:e1}=memberResult,{data:events,error:e2}=eventResult;
+  if(e1||e2){$('liveLeaderboard').textContent='Не удалось обновить рейтинг: '+(e1||e2).message;return;}
   const scores={};(events||[]).forEach(x=>scores[x.member_id]=(scores[x.member_id]||0)+x.points);
   const sorted=(members||[]).map(m=>({...m,score:scores[m.id]||0})).sort((a,b)=>b.score-a.score);
   $('liveLeaderboard').innerHTML=sorted.map((m,i)=>'<div class="live-row" style="padding:7px 0;border-bottom:1px dashed #d5c7b2"><span style="font:18px Patrick Hand;color:#a66b83">'+(i+1)+'.</span><span style="font-size:25px">'+avatarHtml(m.avatar_id,38)+'</span><b>'+safe(m.display_name)+'</b><strong style="margin-left:auto">'+m.score+' ♡</strong></div>').join('')||'Пока никого нет.';
@@ -325,7 +342,7 @@ body>.wrap{display:none!important}
   const start=history.length?new Date(history[0].closed_at):new Date(new Date().getFullYear(),new Date().getMonth(),1);
   const end=new Date();
   label.textContent=new Date(start).toLocaleDateString('ru-RU')+' — '+end.toLocaleDateString('ru-RU');
-  const {data:events,error:eventError}=await sb.from('score_events').select('member_id,points,created_at,reason').gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).limit(5000);
+  const {data:events,error:eventError}=await fetchAllRows(()=>sb.from('score_events').select('member_id,points,created_at,reason').gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).order('created_at',{ascending:true}).order('id',{ascending:true}));
   if(eventError){statsEl.textContent='Не удалось загрузить операции: '+eventError.message;return;}
   const totals={};
   (members||[]).forEach(m=>totals[m.id]={...m,earned:0,lost:0,net:0});
@@ -363,10 +380,11 @@ body>.wrap{display:none!important}
   alert('Месяц завершён! Итоги сохранены, баллы всех участников обнулены. История операций сохранена.');
  });
  async function loadScoreAudit(){
-  const [{data:events,error:eventError},{data:members,error:memberError}]=await Promise.all([
-   sb.from('score_events').select('id,member_id,points,reason,submission_id,created_by,created_at').order('created_at',{ascending:false}).limit(1000),
+  const [eventResult,memberResult]=await Promise.all([
+   fetchAllRows(()=>sb.from('score_events').select('id,member_id,points,reason,submission_id,created_by,created_at').order('created_at',{ascending:false}).order('id',{ascending:false})),
    sb.from('profiles').select('id,display_name,avatar_id')
   ]);
+  const {data:events,error:eventError}=eventResult,{data:members,error:memberError}=memberResult;
   if(eventError||memberError){$('auditEntries').textContent='Не удалось загрузить аудит: '+(eventError||memberError).message;return}
   const byId=Object.fromEntries((members||[]).map(m=>[m.id,m]));
   const rows=events||[];
@@ -405,7 +423,8 @@ body>.wrap{display:none!important}
   else $('liveHistory').innerHTML=(events||[]).map(x=>'<div class="live-row" style="padding:6px 0;border-bottom:1px dashed #d5c7b2"><span>'+new Date(x.created_at).toLocaleDateString('ru-RU')+'</span><b>'+safe(x.reason)+'</b><strong style="margin-left:auto;color:'+(x.points<0?'#a24e55':'#5f8b65')+'">'+(x.points>0?'+':'')+x.points+'</strong></div>').join('')||'Пока начислений нет — самое время выполнить первое задание!';
   if(e2)$('liveGifts').textContent=e2.message;
   else {
-   const {data:allEvents}=await sb.from('score_events').select('points').eq('member_id',profile.id);
+   const {data:allEvents,error:allEventsError}=await fetchAllRows(()=>sb.from('score_events').select('points').eq('member_id',profile.id).order('created_at',{ascending:true}).order('id',{ascending:true}));
+   if(allEventsError){$('liveGifts').textContent='Не удалось рассчитать баланс подарков: '+allEventsError.message;return;}
    const total=(allEvents||[]).reduce((sum,x)=>sum+x.points,0);
    $('liveGifts').innerHTML=(gifts||[]).map(g=>{const left=Math.max(0,g.points_required-total),pct=g.points_required?Math.max(0,Math.min(100,Math.round(total/g.points_required*100))):100;return '<div class="live-card"><b>'+safe(g.title)+'</b><p>'+safe(g.description)+'</p><div class="live-row"><strong>'+total+' / '+g.points_required+' ♡</strong><span style="margin-left:auto">'+(left?'ещё '+left:'доступен!')+'</span></div><div style="height:8px;background:#e4d8c8;margin-top:8px;border-radius:8px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:#c78ba0"></div></div></div>'}).join('')||'Подарки скоро появятся.';
   }
@@ -574,6 +593,42 @@ body>.wrap{display:none!important}
   $('wishlistAdminQueue').innerHTML=wishlistError?'<p>'+safe(wishlistError.message)+'</p>':(wishes||[]).map(w=>'<div class="live-card"><div class="live-row"><b>'+avatarHtml(w.profiles?.avatar_id,34)+' '+safe(w.profiles?.display_name||'Участник')+'</b><small>'+new Date(w.updated_at).toLocaleDateString('ru-RU')+'</small></div><p style="white-space:pre-wrap;margin:8px 0">'+safe(w.wishes||'Пока без пожеланий')+'</p></div>').join('')||'Пока никто не добавил пожелания.';
    await loadSubmissionQueue();
   }
+
+ async function createFamilyBackup(){
+  const button=$('createBackupBtn'),status=$('backupStatus'),link=$('backupDownloadLink');
+  if(!profile||profile.role!=='admin'||profile.status!=='approved'){status.textContent='Резервная копия доступна только одобренному администратору.';return;}
+  button.disabled=true;link.hidden=true;status.textContent='Готовим резервную копию…';
+  const tables=[
+   {name:'profiles',order:'id',columns:'id,display_name,avatar_id,role,status,created_at,reviewed_at,reviewed_by'},
+   {name:'tasks',order:'id',columns:'*'},
+   {name:'submissions',order:'id',columns:'*'},
+   {name:'score_events',order:'id',columns:'*'},
+   {name:'monthly_periods',order:'id',columns:'*'},
+   {name:'monthly_results',order:'id',columns:'*'},
+   {name:'notifications',order:'id',columns:'*'},
+   {name:'profile_change_requests',order:'id',columns:'*'},
+   {name:'gifts',order:'id',columns:'*'},
+   {name:'wishlists',order:'member_id',columns:'*'}
+  ];
+  const backup={format:'family-karma-backup',version:1,created_at:new Date().toISOString(),project:'FAMILY KARMA',privacy_note:'Не содержит паролей, PIN-кодов, auth-секретов или push subscription keys.',tables:{}};
+  const counts={};
+  try{
+   for(let i=0;i<tables.length;i++){
+    const table=tables[i];status.textContent='Экспортируем '+table.name+' ('+(i+1)+'/'+tables.length+')…';
+    const {data,error}=await fetchAllRows(()=>sb.from(table.name).select(table.columns).order(table.order,{ascending:true}));
+    if(error)throw new Error(table.name+': '+error.message);
+    backup.tables[table.name]=data||[];counts[table.name]=(data||[]).length;
+   }
+   const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'});
+   const url=URL.createObjectURL(blob),stamp=new Date().toISOString().replace(/[:.]/g,'-');
+   link.href=url;link.download='family-karma-backup-'+stamp+'.json';link.hidden=false;
+   status.textContent='Готово! Записей: '+Object.values(counts).reduce((a,b)=>a+b,0)+'. '+Object.entries(counts).map(([k,v])=>k+': '+v).join(' · ')+'. Нажми «Скачать JSON».';
+  }catch(error){
+   status.textContent='Резервная копия не создана: '+(error?.message||String(error));
+  }finally{button.disabled=false;}
+ }
+ $('createBackupBtn').addEventListener('click',createFamilyBackup);
+
  async function loadTeamTaskHistory(){
   const box=$('teamTaskHistory');if(!box)return;
   box.textContent='Загружаем историю командных заданий…';
