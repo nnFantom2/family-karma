@@ -166,6 +166,14 @@ body>.wrap{display:none!important}
   <div id="pendingNotice" class="live-card" hidden>Твоя заявка ещё проверяется. Как только администратор одобрит её, рейтинг станет доступен.</div>
   <div id="approvedPanel" hidden>
    <div class="heading"><h2>♡ Семейная страница</h2><small>твой вклад в семейную карму</small></div>
+   <div class="live-card" id="monthlyKarmaCard">
+    <div class="live-row" style="align-items:center"><h3 style="margin:0">🏆 Итоги текущего месяца</h3><span class="live-status" id="monthlyPeriodLabel" style="margin-left:auto">Загружаем период…</span></div>
+    <p class="live-status">Месячные результаты считаются отдельно. Общая накопленная карма и история операций не обнуляются.</p>
+    <div id="monthlyCurrentStats" class="live-grid"><div>Считаем достижения…</div></div>
+    <div id="monthlyCurrentRanking"></div>
+    <h4>📚 Архив завершённых месяцев</h4>
+    <div id="monthlyArchive">Загружаем архив…</div>
+   </div>
    <div class="live-grid">
     <div class="live-card"><h3>♡ Семейный рейтинг</h3><div id="liveLeaderboard"></div></div>
     <div class="live-card"><h3>Задания</h3><div id="liveTasks"></div></div>
@@ -192,6 +200,12 @@ body>.wrap{display:none!important}
   </div>
   <div id="adminPanel" class="live-card" hidden>
    <h3>🛠 Панель модератора</h3>
+   <h4>🏁 Завершение месяца</h4>
+   <div class="live-card">
+    <p class="live-status">Сохрани итоги текущего периода в архив и начни новый месячный зачёт. Общие балансы участников не изменятся.</p>
+    <div id="monthlyAdminStatus" class="live-status">Закрытие месяца выполняется вручную администратором.</div>
+    <button class="live-btn good" id="closeMonthBtn" type="button">Завершить месяц и сохранить итоги</button>
+   </div>
    <h4>👨‍👩‍👧‍👦 Управление семьёй</h4>
    <div class="live-card">
     <p class="live-status">Добавь участника по email — ему придёт приглашение для входа. После регистрации он появится в заявках на вступление.</p>
@@ -276,7 +290,7 @@ body>.wrap{display:none!important}
   $('pendingNotice').hidden=p.status!=='pending';
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
   $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
-  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData();await loadScoreAudit();await loadNotifications();setupNotificationRealtime();updatePushStatus()}
+  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadMonthly();await loadTasks();await loadPersonalData();await loadScoreAudit();await loadNotifications();setupNotificationRealtime();updatePushStatus()}
   else {$('notificationBar').hidden=true;$('notificationPanel').hidden=true;}
   if(p.role==='admin'&&p.status==='approved'){await loadQueues()}
  }
@@ -292,6 +306,56 @@ body>.wrap{display:none!important}
   $('scoreMember').innerHTML=sorted.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
  }
 
+ async function loadMonthly(){
+  const label=$('monthlyPeriodLabel'),statsEl=$('monthlyCurrentStats'),rankingEl=$('monthlyCurrentRanking'),archiveEl=$('monthlyArchive');
+  if(!label||!profile||profile.status!=='approved')return;
+  label.textContent='Загружаем период…';
+  const [{data:periods,error:periodError},{data:members,error:memberError}]=await Promise.all([
+   sb.from('monthly_periods').select('id,period_start,period_end,closed_at,member_count').order('closed_at',{ascending:false}).limit(12),
+   sb.from('profiles').select('id,display_name,avatar_id').eq('status','approved')
+  ]);
+  if(periodError||memberError){label.textContent='Не удалось загрузить месячную статистику';statsEl.textContent=(periodError||memberError).message;return;}
+  const history=periods||[];
+  const start=history.length?new Date(history[0].closed_at):new Date(new Date().getFullYear(),new Date().getMonth(),1);
+  const end=new Date();
+  label.textContent=new Date(start).toLocaleDateString('ru-RU')+' — '+end.toLocaleDateString('ru-RU');
+  const {data:events,error:eventError}=await sb.from('score_events').select('member_id,points,created_at').gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).limit(5000);
+  if(eventError){statsEl.textContent='Не удалось загрузить операции: '+eventError.message;return;}
+  const totals={};
+  (members||[]).forEach(m=>totals[m.id]={...m,earned:0,lost:0,net:0});
+  (events||[]).forEach(e=>{const t=totals[e.member_id];if(!t)return;if(e.points>0)t.earned+=e.points;else if(e.points<0)t.lost+=Math.abs(e.points);t.net+=e.points;});
+  const rows=Object.values(totals).sort((a,b)=>b.net-a.net||b.earned-a.earned);
+  const mostEarned=[...rows].sort((a,b)=>b.earned-a.earned||b.net-a.net)[0];
+  const regression=[...rows].sort((a,b)=>a.net-b.net||b.lost-a.lost)[0];
+  const card=(emoji,title,member,detail)=>'<div class="live-card"><small>'+emoji+' '+title+'</small><div style="font-weight:900;margin-top:5px">'+(member?avatarHtml(member.avatar_id,34)+' '+safe(member.display_name):'Пока нет данных')+'</div><strong>'+detail+'</strong></div>';
+  statsEl.innerHTML=card('🏆','Лидер месяца',rows[0],rows.length?((rows[0].net>0?'+':'')+rows[0].net+' ♡ чистыми'):'—')+
+   card('🚀','Большой прогресс',mostEarned,mostEarned&&mostEarned.earned>0?'+'+mostEarned.earned+' начислено':'Пока нет начислений')+
+   card('📉','Регресс',regression,regression&&regression.lost>0?((regression.net>0?'+':'')+regression.net+' чистыми · −'+regression.lost+' списано'):'Отрицательной динамики пока нет');
+  rankingEl.innerHTML='<h4>Текущий рейтинг месяца</h4>'+(rows.map((m,i)=>'<div class="live-row" style="padding:7px 0;border-bottom:1px dashed #d5c7b2"><span style="font:18px Patrick Hand;color:#a66b83">'+(i+1)+'.</span>'+avatarHtml(m.avatar_id,34)+'<b>'+safe(m.display_name)+'</b><span style="margin-left:auto;text-align:right"><strong>'+(m.net>0?'+':'')+m.net+' ♡</strong><small style="display:block;color:#846b73">начислено '+m.earned+' · списано '+m.lost+'</small></span></div>').join('')||'Пока нет участников.');
+  if(!history.length){archiveEl.innerHTML='<p class="live-status">Архив пока пуст. Первый месяц появится здесь после того, как администратор завершит его.</p>';return;}
+  const ids=history.map(p=>p.id);
+  const {data:results,error:resultsError}=await sb.from('monthly_results').select('period_id,display_name,avatar_id,points_earned,points_lost,net_points').in('period_id',ids);
+  if(resultsError){archiveEl.textContent='Не удалось загрузить архив: '+resultsError.message;return;}
+  const grouped={};(results||[]).forEach(r=>(grouped[r.period_id]??=[]).push(r));
+  archiveEl.innerHTML=history.map(p=>{
+   const periodRows=(grouped[p.id]||[]).sort((a,b)=>b.net_points-a.net_points||b.points_earned-a.points_earned);
+   const best=[...periodRows].sort((a,b)=>b.points_earned-a.points_earned)[0];
+   const worst=[...periodRows].sort((a,b)=>a.net_points-b.net_points||b.points_lost-a.points_lost)[0];
+   return '<details class="live-card"><summary><b>'+new Date(p.period_start).toLocaleDateString('ru-RU')+' — '+new Date(p.period_end).toLocaleDateString('ru-RU')+'</b><span style="float:right">Участников: '+p.member_count+'</span></summary><p class="live-status">Лидер: '+safe(periodRows[0]?.display_name||'—')+' · Большой прогресс: '+safe(best?.display_name||'—')+' · Регресс: '+safe(worst?.display_name||'—')+'</p>'+
+    (periodRows.map((r,i)=>'<div class="live-row" style="padding:6px 0;border-bottom:1px dashed #d5c7b2"><span>'+(i+1)+'.</span>'+avatarHtml(r.avatar_id,30)+'<b>'+safe(r.display_name)+'</b><span style="margin-left:auto;text-align:right"><strong>'+(r.net_points>0?'+':'')+r.net_points+' ♡</strong><small style="display:block;color:#846b73">+'+r.points_earned+' / −'+r.points_lost+'</small></span></div>').join('')||'Нет результатов.')+'</details>';
+  }).join('');
+ }
+ $('closeMonthBtn').addEventListener('click',async()=>{
+  if(!profile||profile.role!=='admin'||profile.status!=='approved')return alert('Только администратор может завершить месяц.');
+  if(!confirm('Завершить текущий месячный период? Результаты сохранятся в архив, а новый зачёт начнётся с этого момента. Общие балансы не изменятся.'))return;
+  const button=$('closeMonthBtn');button.disabled=true;$('monthlyAdminStatus').textContent='Сохраняем результаты…';
+  const {data,error}=await sb.rpc('admin_close_month');
+  button.disabled=false;
+  if(error){$('monthlyAdminStatus').textContent='Не удалось завершить месяц: '+error.message;return;}
+  $('monthlyAdminStatus').textContent='Итоги сохранены в архив. Новый месячный зачёт начался ♡';
+  await loadMonthly();await loadFamily();await loadScoreAudit();
+  alert('Месяц завершён! Итоги сохранены в архиве.');
+ });
  async function loadScoreAudit(){
   const [{data:events,error:eventError},{data:members,error:memberError}]=await Promise.all([
    sb.from('score_events').select('id,member_id,points,reason,submission_id,created_by,created_at').order('created_at',{ascending:false}).limit(1000),
