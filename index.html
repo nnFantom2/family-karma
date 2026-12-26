@@ -194,7 +194,7 @@ body>.wrap{display:none!important}
   if(error){$('memberGreeting').textContent='Ошибка профиля';$('memberState').textContent=error.message;return}
   profile=p;if(!p){$('memberGreeting').textContent=s.user.email;return}
   $('memberGreeting').textContent='Привет, '+p.display_name+'!';
-  $('profileEditCard').hidden=p.status!=='approved'||p.role==='admin';
+  $('profileEditCard').hidden=p.status!=='approved';
   $('profileEditName').value=p.display_name;
   chosenProfileAvatar=p.avatar_id;
   renderProfileAvatarPicker();
