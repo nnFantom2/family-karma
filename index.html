@@ -320,8 +320,21 @@ body>.wrap{display:none!important}
  }
  async function loadQueues(){
   const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
-  $('familyMembersQueue').innerHTML=membersError?'<p>'+safe(membersError.message)+'</p>':(members||[]).map(m=>'<div class="live-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>'+avatarHtml(m.avatar_id,38)+'</span><span style="flex:1;min-width:120px"><b>'+safe(m.display_name)+'</b><small style="display:block">'+(m.role==='admin'?'Администратор':m.status==='approved'?'Доступ активен':'Ожидает одобрения')+'</small></span>'+(m.role==='admin'?'': '<button class="live-btn" data-remove-member="'+m.id+'">Удалить доступ</button>')+'</div>').join('')||'Пока нет участников.';
-  $('familyMembersQueue').querySelectorAll('[data-remove-member]').forEach(b=>b.onclick=async()=>{
+  $('familyMembersQueue').innerHTML=membersError?'<p>'+safe(membersError.message)+'</p>':(members||[]).map(m=>'<div class="live-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>'+avatarHtml(m.avatar_id,38)+'</span><span style="flex:1;min-width:120px"><b>'+safe(m.display_name)+'</b><small style="display:block">'+(m.role==='admin'?'Администратор':m.status==='approved'?'Доступ активен':'Ожидает одобрения')+'</small></span>'+(m.role==='admin'?'': '<button class="live-btn alt" data-reset-pin="'+m.id+'">Сбросить PIN</button><button class="live-btn" data-remove-member="'+m.id+'">Удалить доступ</button>')+'</div>').join('')||'Пока нет участников.';
+  $('familyMembersQueue').querySelectorAll('[data-reset-pin]').forEach(b=>b.onclick=async()=>{
+     const member=members.find(x=>x.id===b.dataset.resetPin);
+     if(!member)return;
+     const pin=prompt('Новый PIN из 6 цифр для '+member.display_name+':');
+     if(pin===null)return;
+     if(!/^\\d{6}$/.test(pin)){alert('PIN должен состоять ровно из 6 цифр.');return}
+     if(!confirm('Установить новый PIN для '+member.display_name+'?'))return;
+     b.disabled=true;
+     const {data,error}=await sb.functions.invoke('family-member-admin',{body:{action:'reset_pin',member_id:member.id,pin}});
+     b.disabled=false;
+     if(error||data?.error){alert(data?.error||error.message);return}
+     alert('PIN обновлён. Передай его участнику лично.');
+   });
+   $('familyMembersQueue').querySelectorAll('[data-remove-member]').forEach(b=>b.onclick=async()=>{
     const member=members.find(x=>x.id===b.dataset.removeMember);
     if(!member||!confirm('Удалить аккаунт '+member.display_name+'? Это отзовёт доступ и удалит его профиль, историю баллов, заявки и вишлист. Действие необратимо.'))return;
     b.disabled=true;
