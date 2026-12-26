@@ -206,11 +206,8 @@ body>.wrap{display:none!important}
   if(error)alert(error.message);else await loadQueues();
  }
  async function reviewSubmission(id,approved){
-  const {data:s,error}=await sb.from('submissions').select('id,member_id,tasks(points,title)').eq('id',id).single();
+  const {error}=await sb.rpc('review_submission',{p_submission_id:id,p_approve:approved});
   if(error)return alert(error.message);
-  const {error:updateError}=await sb.from('submissions').update({status:approved?'approved':'rejected',reviewed_at:new Date().toISOString(),reviewed_by:session.user.id}).eq('id',id);
-  if(updateError)return alert(updateError.message);
-  if(approved){const {error:scoreError}=await sb.from('score_events').insert({member_id:s.member_id,points:s.tasks?.points||1,reason:'Задание: '+(s.tasks?.title||'выполнено'),submission_id:id,created_by:session.user.id});if(scoreError)alert(scoreError.message)}
   await loadQueues();await loadFamily();
  }
  $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
