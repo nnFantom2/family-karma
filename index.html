@@ -184,8 +184,9 @@ body>.wrap{display:none!important}
    <div class="live-row" style="align-items:center"><h4 style="margin:0">Проверка заданий</h4><button class="live-btn alt" id="submissionRefreshBtn" type="button">Обновить заявки</button></div><div id="submissionQueue">Загрузка заявок…</div>
    <h4>♡ Вишлисты семьи</h4><div id="wishlistAdminQueue">Загружаем пожелания…</div>
    <h4>Начислить или снять баллы</h4>
-   <div class="live-row"><select id="scoreMember"></select><input id="scoreDelta" type="number" placeholder="+ / −"><input id="scoreReason" placeholder="Причина начисления"></div>
+   <div class="live-row"><select id="scoreMember"></select><select id="scoreDirection"><option value="add">➕ Начислить</option><option value="subtract">➖ Снять</option></select><input id="scoreDelta" type="number" min="1" max="1000" step="1" placeholder="Количество баллов"><input id="scoreReason" maxlength="160" placeholder="За что? (обязательно)"></div>
    <button class="live-btn good" id="scoreBtn" style="margin-top:8px">Записать в историю</button>
+   <p class="live-status">Списание создаёт отдельную отрицательную запись в общем аудите. Баланс не опускается ниже нуля.</p>
    <h4>Создать задание</h4><div class="live-row"><input id="taskTitle" placeholder="Название задания"><input id="taskPoints" type="number" placeholder="Баллы"></div><input id="taskDesc" placeholder="Описание" style="width:100%;margin-top:8px"><button class="live-btn" id="taskAddBtn" style="margin-top:8px">Добавить задание</button>
    <p class="live-status">Все действия проверяются базой данных. История начислений не редактируется задним числом.</p>
   </div>
@@ -321,7 +322,17 @@ body>.wrap{display:none!important}
  }
  async function loadQueues(){
   const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
-  $('familyMembersQueue').innerHTML=membersError?'<p>'+safe(membersError.message)+'</p>':(members||[]).map(m=>'<div class="live-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>'+avatarHtml(m.avatar_id,38)+'</span><span style="flex:1;min-width:120px"><b>'+safe(m.display_name)+'</b><small style="display:block">'+(m.role==='admin'?'Администратор':m.status==='approved'?'Доступ активен':'Ожидает одобрения')+'</small></span>'+(m.role==='admin'?'': '<button class="live-btn alt" data-reset-pin="'+m.id+'">Сбросить PIN</button><button class="live-btn" data-remove-member="'+m.id+'">Удалить доступ</button>')+'</div>').join('')||'Пока нет участников.';
+  $('familyMembersQueue').innerHTML=membersError?'<p>'+safe(membersError.message)+'</p>':(members||[]).map(m=>'<div class="live-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>'+avatarHtml(m.avatar_id,38)+'</span><span style="flex:1;min-width:120px"><b>'+safe(m.display_name)+'</b><small style="display:block">'+(m.role==='admin'?'Администратор':m.status==='approved'?'Доступ активен':'Ожидает одобрения')+'</small></span>'+(m.role==='admin'?'': '<button class="live-btn alt" data-rename-member="'+m.id+'">Изменить имя</button><button class="live-btn alt" data-reset-pin="'+m.id+'">Сбросить PIN</button><button class="live-btn" data-remove-member="'+m.id+'">Удалить доступ</button>')+'</div>').join('')||'Пока нет участников.';
+  $('familyMembersQueue').querySelectorAll('[data-rename-member]').forEach(b=>b.onclick=async()=>{
+      const member=members.find(x=>x.id===b.dataset.renameMember);if(!member)return;
+      const display_name=prompt('Новое имя для '+member.display_name+':',member.display_name);if(display_name===null)return;
+      const clean=display_name.trim();if(clean.length<2||clean.length>24){alert('Имя должно содержать от 2 до 24 символов.');return}
+      if(clean.toLowerCase()===member.display_name.toLowerCase())return;
+      if(!confirm('Изменить имя участника «'+member.display_name+'» на «'+clean+'»?'))return;
+      b.disabled=true;const {data,error}=await sb.functions.invoke('family-member-admin',{body:{action:'rename',member_id:member.id,display_name:clean}});
+      b.disabled=false;if(error||data?.error){alert(data?.error||error.message);return}
+      await loadQueues();await loadFamily();await loadScoreAudit();alert('Имя участника изменено.');
+    });
   $('familyMembersQueue').querySelectorAll('[data-reset-pin]').forEach(b=>b.onclick=async()=>{
      const member=members.find(x=>x.id===b.dataset.resetPin);
      if(!member)return;
@@ -415,7 +426,7 @@ body>.wrap{display:none!important}
  };
  $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('legacyLoginBtn').onclick=legacySignIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
  $('sendProfileChangeBtn').disabled=false;
- $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,points=Number($('scoreDelta').value),reason=$('scoreReason').value.trim();if(!member||!points||!reason)return alert('Укажи участника, баллы и причину.');const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});if(error)alert(error.message);else{$('scoreDelta').value='';$('scoreReason').value='';await loadFamily();await loadScoreAudit()}};
+ $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,magnitude=Number($('scoreDelta').value),direction=$('scoreDirection').value,reason=$('scoreReason').value.trim();if(!member||!Number.isInteger(magnitude)||magnitude<1||magnitude>1000||!reason)return alert('Выбери участника, укажи целое число от 1 до 1000 и причину.');const points=direction==='subtract'?-magnitude:magnitude;if(points<0){const {data:events,error:balanceError}=await sb.from('score_events').select('points').eq('member_id',member);if(balanceError)return alert('Не удалось проверить баланс: '+balanceError.message);const balance=(events||[]).reduce((sum,event)=>sum+event.points,0);if(magnitude>balance)return alert('Нельзя списать '+magnitude+' баллов: у участника только '+balance+'.');} $('scoreBtn').disabled=true;const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});$('scoreBtn').disabled=false;if(error)alert('Не удалось записать операцию: '+error.message);else{$('scoreDelta').value='';$('scoreReason').value='';$('scoreDirection').value='add';await loadFamily();await loadScoreAudit();alert(points>0?'Баллы начислены!':'Баллы списаны!')}};
  $('taskAddBtn').onclick=async()=>{const title=$('taskTitle').value.trim(),points=Number($('taskPoints').value),description=$('taskDesc').value.trim();if(!title||points<1||points>100)return alert('Проверь название и количество баллов (1–100).');const {error}=await sb.from('tasks').insert({title,description,points});if(error)alert(error.message);else{$('taskTitle').value='';$('taskDesc').value='';$('taskPoints').value='';await loadTasks()}};
  sb.auth.onAuthStateChange(()=>setTimeout(refresh,0));
  refresh();
