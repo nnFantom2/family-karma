@@ -474,7 +474,7 @@ body>.wrap{display:none!important}
   });
   $('liveTasks').querySelectorAll('[data-team-distribute]').forEach(b=>b.onclick=async()=>{
     const task=(data||[]).find(t=>t.id===b.dataset.teamDistribute);if(!task)return;
-    const {data:members,error}=await sb.from('profiles').select('id,display_name').eq('status','approved').eq('role','member').order('created_at');
+    const {data:members,error}=await sb.from('profiles').select('id,display_name').eq('status','approved').order('created_at');
     if(error)return alert('Не удалось загрузить участников: '+error.message);
     if(!members?.length)return alert('Нет одобренных участников для распределения.');
     const awards=[];
