@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#e9ddc9"><title>FAMILY KARMA — семейный альбом</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#e9ddc9"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml"><title>FAMILY KARMA — семейный альбом</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&family=Patrick+Hand&display=swap');
 :root{--cloth:#e8ddca;--paper:#fffaf0;--ink:#302a2b;--muted:#82766d;--pink:#efb6c4;--blue:#b7dce0;--yellow:#f4d98d;--lilac:#d3c3e8;--green:#c4d8b8;--line:#d5c7b2}
@@ -150,6 +150,7 @@ body>.wrap{display:none!important}
   <div id="notificationToast" role="status" aria-live="polite"></div>
   <div id="notificationPanel" class="live-card" hidden>
    <div class="live-row" style="align-items:center;justify-content:space-between"><b>📬 Центр уведомлений</b><button class="live-btn alt" id="markAllNotificationsRead" type="button">Прочитать всё</button></div>
+   <div class="live-card" style="margin:10px 0;background:#f7e9eb"><b>📱 Push на телефон</b><p class="live-status" id="pushStatus">Проверяем поддержку уведомлений…</p><div class="live-row"><button class="live-btn good" id="enablePushBtn" type="button">Включить уведомления</button><button class="live-btn alt" id="disablePushBtn" type="button" hidden>Отключить на этом устройстве</button></div></div>
    <div id="notificationList">Загружаем уведомления…</div>
   </div>
   <div id="profileEditCard" hidden>
@@ -275,7 +276,7 @@ body>.wrap{display:none!important}
   $('pendingNotice').hidden=p.status!=='pending';
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
   $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
-  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData();await loadScoreAudit();await loadNotifications();setupNotificationRealtime()}
+  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData();await loadScoreAudit();await loadNotifications();setupNotificationRealtime();updatePushStatus()}
   else {$('notificationBar').hidden=true;$('notificationPanel').hidden=true;}
   if(p.role==='admin'&&p.status==='approved'){await loadQueues()}
  }
@@ -318,8 +319,10 @@ body>.wrap{display:none!important}
  $('auditTypeFilter').addEventListener('change',loadScoreAudit);
  $('auditRefreshBtn').addEventListener('click',loadScoreAudit);
  $('submissionRefreshBtn').addEventListener('click',loadQueues);
- $('notificationToggle').addEventListener('click',async()=>{const panel=$('notificationPanel');panel.hidden=!panel.hidden;if(!panel.hidden)await loadNotifications()});
+ $('notificationToggle').addEventListener('click',async()=>{const panel=$('notificationPanel');panel.hidden=!panel.hidden;if(!panel.hidden){await loadNotifications();await updatePushStatus();}});
  $('markAllNotificationsRead').addEventListener('click',markAllNotificationsRead);
+ $('enablePushBtn').addEventListener('click',enablePushNotifications);
+ $('disablePushBtn').addEventListener('click',()=>disablePushNotifications(false));
  async function loadPersonalData(){
   const {data:wishlist,error:wishlistError}=await sb.from('wishlists').select('wishes,updated_at').eq('member_id',profile.id).maybeSingle();
   $('wishlistText').value=wishlist?.wishes||'';
@@ -337,6 +340,12 @@ body>.wrap{display:none!important}
    $('liveGifts').innerHTML=(gifts||[]).map(g=>{const left=Math.max(0,g.points_required-total),pct=g.points_required?Math.min(100,Math.round(total/g.points_required*100)):100;return '<div class="live-card"><b>'+safe(g.title)+'</b><p>'+safe(g.description)+'</p><div class="live-row"><strong>'+total+' / '+g.points_required+' ♡</strong><span style="margin-left:auto">'+(left?'ещё '+left:'доступен!')+'</span></div><div style="height:8px;background:#e4d8c8;margin-top:8px;border-radius:8px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:#c78ba0"></div></div></div>'}).join('')||'Подарки скоро появятся.';
   }
  }
+ const PUSH_VAPID_PUBLIC_KEY='BFXsKc8ovn7DHg6317sS42Jg-gXS0A-sqy-WHHwOj-CF5WVEiwYAp77uM__Jn2lkd9Y-Eh8gwNStbbtfI7luyb4';
+ function pushKeyBytes(value){const pad='='.repeat((4-value.length%4)%4);const raw=atob((value+pad).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
+ async function pushRegistration(){if(!('serviceWorker' in navigator)||!('PushManager' in window))throw new Error('Этот браузер не поддерживает Web Push. Попробуй Chrome на Android.');return await navigator.serviceWorker.register('./sw.js');}
+ async function updatePushStatus(){const status=$('pushStatus'),enable=$('enablePushBtn'),disable=$('disablePushBtn');if(!status)return;if(!('serviceWorker' in navigator)||!('PushManager' in window)){status.textContent='Браузер не поддерживает push-уведомления.';enable.disabled=true;return;}try{const reg=await navigator.serviceWorker.getRegistration('./');const sub=reg?await reg.pushManager.getSubscription():null;const granted=Notification.permission==='granted';status.textContent=sub?'Уведомления включены на этом устройстве ♡':Notification.permission==='denied'?'Уведомления запрещены в настройках браузера.':'Можно включить уведомления на этом устройстве.';enable.hidden=!!sub;disable.hidden=!sub;enable.disabled=Notification.permission==='denied';}catch(e){status.textContent='Не удалось проверить push: '+e.message;}}
+ async function enablePushNotifications(){const button=$('enablePushBtn');button.disabled=true;$('pushStatus').textContent='Подключаем уведомления…';try{if(!profile||profile.status!=='approved')throw new Error('Уведомления доступны после одобрения аккаунта.');const permission=await Notification.requestPermission();if(permission!=='granted')throw new Error(permission==='denied'?'Разрешение запрещено. Разреши уведомления в настройках браузера.':'Разрешение на уведомления не выдано.');const reg=await pushRegistration();await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(PUSH_VAPID_PUBLIC_KEY)});const json=sub.toJSON();const {error}=await sb.from('push_subscriptions').upsert({user_id:profile.id,endpoint:json.endpoint,p256dh:json.keys?.p256dh,auth:json.keys?.auth,expiration_time:json.expirationTime??null,updated_at:new Date().toISOString()},{onConflict:'endpoint'});if(error)throw error;$('pushStatus').textContent='Готово! Теперь FAMILY KARMA сможет присылать уведомления, даже когда сайт закрыт. 🎉';showNotificationToast('Push-уведомления включены!');await updatePushStatus();}catch(e){$('pushStatus').textContent='Не получилось включить уведомления: '+(e.message||e);button.disabled=false;}}
+ async function disablePushNotifications(silent=false){try{const reg=await navigator.serviceWorker.getRegistration('./');const sub=reg?await reg.pushManager.getSubscription():null;if(sub){if(profile)await sb.from('push_subscriptions').delete().eq('user_id',profile.id).eq('endpoint',sub.endpoint);await sub.unsubscribe();}if(!silent){$('pushStatus').textContent='Push-уведомления отключены на этом устройстве.';showNotificationToast('Push-уведомления отключены.');}await updatePushStatus();}catch(e){if(!silent)$('pushStatus').textContent='Не удалось отключить уведомления: '+e.message;}}
  function showNotificationToast(message){
   const el=$('notificationToast');if(!el)return;
   el.textContent=message;el.classList.add('show');
@@ -485,7 +494,7 @@ body>.wrap{display:none!important}
   if(error){$('wishlistStatus').textContent='Не удалось сохранить: '+error.message;return}
   $('wishlistStatus').textContent='Пожелания сохранены ♡';
  };
- $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('legacyLoginBtn').onclick=legacySignIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
+ $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('legacyLoginBtn').onclick=legacySignIn;$('logoutBtn').onclick=async()=>{await disablePushNotifications(true);await sb.auth.signOut();};
  $('sendProfileChangeBtn').disabled=false;
  $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,magnitude=Number($('scoreDelta').value),direction=$('scoreDirection').value,reason=$('scoreReason').value.trim();if(!member||!Number.isInteger(magnitude)||magnitude<1||magnitude>100||!reason)return alert('Выбери участника, укажи целое число от 1 до 100 и причину.');const points=direction==='subtract'?-magnitude:magnitude;if(points<0){const {data:events,error:balanceError}=await sb.from('score_events').select('points').eq('member_id',member);if(balanceError)return alert('Не удалось проверить баланс: '+balanceError.message);const balance=(events||[]).reduce((sum,event)=>sum+event.points,0);if(magnitude>balance)return alert('Нельзя списать '+magnitude+' баллов: у участника только '+balance+'.');} $('scoreBtn').disabled=true;const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});$('scoreBtn').disabled=false;if(error)alert('Не удалось записать операцию: '+error.message);else{$('scoreDelta').value='';$('scoreReason').value='';$('scoreDirection').value='add';await loadFamily();await loadScoreAudit();alert(points>0?'Баллы начислены!':'Баллы списаны!')}};
  $('taskAddBtn').onclick=async()=>{const title=$('taskTitle').value.trim(),points=Number($('taskPoints').value),description=$('taskDesc').value.trim();if(!title||points<1||points>100)return alert('Проверь название и количество баллов (1–100).');const {error}=await sb.from('tasks').insert({title,description,points});if(error)alert(error.message);else{$('taskTitle').value='';$('taskDesc').value='';$('taskPoints').value='';await loadTasks()}};
