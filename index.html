@@ -168,7 +168,7 @@ body>.wrap{display:none!important}
    <div class="heading"><h2>♡ Семейная страница</h2><small>твой вклад в семейную карму</small></div>
    <div class="live-card" id="monthlyKarmaCard">
     <div class="live-row" style="align-items:center"><h3 style="margin:0">🏆 Итоги текущего месяца</h3><span class="live-status" id="monthlyPeriodLabel" style="margin-left:auto">Загружаем период…</span></div>
-    <p class="live-status">Месячные результаты считаются отдельно. Общая накопленная карма и история операций не обнуляются.</p>
+    <p class="live-status">Месячные результаты считаются отдельно. При закрытии месяца текущие балансы обнуляются, но полный журнал операций сохраняется.</p>
     <div id="monthlyCurrentStats" class="live-grid"><div>Считаем достижения…</div></div>
     <div id="monthlyCurrentRanking"></div>
     <h4>📚 Архив завершённых месяцев</h4>
@@ -202,9 +202,15 @@ body>.wrap{display:none!important}
    <h3>🛠 Панель модератора</h3>
    <h4>🏁 Завершение месяца</h4>
    <div class="live-card">
-    <p class="live-status">Сохрани итоги текущего периода в архив и начни новый месячный зачёт. Общие балансы участников не изменятся.</p>
+    <p class="live-status">Сохрани итоги текущего периода в архив и начни новый месячный зачёт. После закрытия текущие балансы всех участников обнулятся, а история начислений и списаний останется.</p>
     <div id="monthlyAdminStatus" class="live-status">Закрытие месяца выполняется вручную администратором.</div>
     <button class="live-btn good" id="closeMonthBtn" type="button">Завершить месяц и сохранить итоги</button>
+   </div>
+   <h4>🤝 История командных заданий</h4>
+   <div class="live-card">
+    <p class="live-status">Здесь видно, кто участвовал в каждом командном задании, сколько баллов получил каждый и кому администратор назначил 0 баллов. История не меняется после закрытия задания.</p>
+    <div class="live-row" style="justify-content:flex-end"><button class="live-btn alt" id="teamHistoryRefreshBtn" type="button">Обновить историю</button></div>
+    <div id="teamTaskHistory">Загружаем историю командных заданий…</div>
    </div>
    <h4>👨‍👩‍👧‍👦 Управление семьёй</h4>
    <div class="live-card">
@@ -568,6 +574,25 @@ body>.wrap{display:none!important}
   $('wishlistAdminQueue').innerHTML=wishlistError?'<p>'+safe(wishlistError.message)+'</p>':(wishes||[]).map(w=>'<div class="live-card"><div class="live-row"><b>'+avatarHtml(w.profiles?.avatar_id,34)+' '+safe(w.profiles?.display_name||'Участник')+'</b><small>'+new Date(w.updated_at).toLocaleDateString('ru-RU')+'</small></div><p style="white-space:pre-wrap;margin:8px 0">'+safe(w.wishes||'Пока без пожеланий')+'</p></div>').join('')||'Пока никто не добавил пожелания.';
    await loadSubmissionQueue();
   }
+ async function loadTeamTaskHistory(){
+  const box=$('teamTaskHistory');if(!box)return;
+  box.textContent='Загружаем историю командных заданий…';
+  const {data:tasks,error}=await sb.from('tasks').select('id,title,points,created_at,submissions!submissions_task_id_fkey(id,member_id,status,created_at,profiles!submissions_member_id_fkey(display_name,avatar_id),score_events!score_events_submission_id_fkey(points,reason))').eq('task_type','team').order('created_at',{ascending:false}).limit(30);
+  if(error){box.innerHTML='<p class="live-status">Не удалось загрузить историю: '+safe(error.message)+'</p><button class="live-btn alt" id="teamHistoryRetryBtn" type="button">Повторить</button>';$('teamHistoryRetryBtn').onclick=loadTeamTaskHistory;return;}
+  const rows=tasks||[];
+  if(!rows.length){box.innerHTML='<p class="live-status">Командных заданий пока нет. Когда появится первое, здесь сохранится вклад каждого участника.</p>';return;}
+  box.innerHTML=rows.map(task=>{
+   const approved=(task.submissions||[]).filter(x=>x.status==='approved');
+   const people=approved.map(sub=>{
+    const points=(sub.score_events||[]).filter(e=>e.reason!=='Сброс месячной кармы').reduce((sum,e)=>sum+Number(e.points||0),0);
+    return {...sub,points};
+   }).sort((a,b)=>b.points-a.points||String(a.profiles?.display_name||'').localeCompare(String(b.profiles?.display_name||''),'ru'));
+   const total=people.reduce((sum,p)=>sum+p.points,0),contributors=people.filter(p=>p.points>0).length,zero=people.filter(p=>p.points===0).length;
+   return '<div class="live-card" style="margin-top:10px"><div class="live-row" style="justify-content:space-between;align-items:flex-start"><b>'+safe(task.title)+'</b><small>'+new Date(task.created_at).toLocaleDateString('ru-RU')+'</small></div><div class="live-grid" style="margin:8px 0"><div><small>Участников</small><strong>'+people.length+'</strong></div><div><small>Начислено</small><strong>+'+total+' ♡</strong></div><div><small>Получили баллы</small><strong>'+contributors+'</strong></div><div><small>Получили 0</small><strong>'+zero+'</strong></div></div>'+(people.length?people.map(p=>'<div class="live-row" style="padding:6px 0;border-top:1px dashed #d5c7b2"><span>'+avatarHtml(p.profiles?.avatar_id,30)+'</span><b style="flex:1">'+safe(p.profiles?.display_name||'Участник')+'</b><strong>'+(p.points>0?'+'+p.points:'0')+' ♡</strong></div>').join(''):'<p class="live-status">Пока нет подтверждённого распределения.</p>')+'</div>';
+   await loadTeamTaskHistory();
+  }).join('');
+ }
+ $('teamHistoryRefreshBtn').onclick=loadTeamTaskHistory;
  function renderProfileAvatarPicker(){
   const el=$('profileEditGrid');if(!el)return;
   el.innerHTML=hamsters.map((h,i)=>'<button type="button" data-profile-avatar="'+i+'" class="'+(i===chosenProfileAvatar?'sel':'')+'">'+avatarHtml(i,58)+'<small>№ '+(i+1)+'</small></button>').join('');
