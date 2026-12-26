@@ -19,6 +19,8 @@ const requiredIds = [
   "auditEntries",
   "liveTasks",
   "pushStatus",
+  "giftAddBtn",
+  "giftAdminQueue",
 ];
 const missingIds = requiredIds.filter((id) => !ids.includes(id));
 assert.deepEqual(missingIds, [], `Missing critical UI IDs: ${missingIds.join(", ")}`);
@@ -40,6 +42,8 @@ for (const [index, source] of inlineScripts.entries()) {
 assert.ok(html.includes("async function fetchAllRows"), "Paged data loading helper is missing");
 assert.ok(html.includes("async function createFamilyBackup"), "Family backup export is missing");
 assert.ok(html.includes("async function runFamilyHealthCheck"), "Read-only health diagnostics are missing");
+assert.ok(html.includes("functions.invoke('family-backup'"), "Protected family backup endpoint is not wired to the frontend");
+assert.ok(html.includes("function setupFamilyRealtime"), "Live family synchronization is missing");
 assert.ok(!/SUPABASE_SERVICE_ROLE_KEY|VAPID_PRIVATE_KEY|service_role/i.test(html), "A server-side secret marker was found in the public frontend");
 
 console.log(`FAMILY KARMA validation passed: ${inlineScripts.length} inline scripts, ${ids.length} unique IDs, required features present, no server-secret markers.`);
