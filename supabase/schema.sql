@@ -230,3 +230,20 @@ create index if not exists profiles_reviewed_by_idx on public.profiles(reviewed_
 create index if not exists score_events_created_by_idx on public.score_events(created_by);
 create index if not exists submissions_reviewed_by_idx on public.submissions(reviewed_by);
 create index if not exists submissions_task_id_idx on public.submissions(task_id);
+
+
+-- Least-privilege admin policies. The admin UI only needs profile updates;
+-- task and gift management is split by operation instead of broad FOR ALL.
+drop policy if exists "admins manage gifts" on public.gifts;
+create policy "admins insert gifts" on public.gifts for insert to authenticated with check ((select public.is_admin()));
+create policy "admins update gifts" on public.gifts for update to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+create policy "admins delete gifts" on public.gifts for delete to authenticated using ((select public.is_admin()));
+
+drop policy if exists "admins manage tasks" on public.tasks;
+create policy "admins insert tasks" on public.tasks for insert to authenticated with check ((select public.is_admin()));
+create policy "admins update tasks" on public.tasks for update to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+create policy "admins delete tasks" on public.tasks for delete to authenticated using ((select public.is_admin()));
+
+drop policy if exists "admins manage profiles" on public.profiles;
+create policy "admins update profiles" on public.profiles for update to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+drop policy if exists "members can update own pending profile" on public.profiles;
