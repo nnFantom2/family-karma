@@ -214,7 +214,7 @@ body>.wrap{display:none!important}
   const login_name=$('authLogin').value.trim().toLowerCase(),pin=$('authPin').value,name=$('authName').value.trim();
   if(name.length<2)return msg('Укажи имя длиной от 2 символов.');
   if(!/^[a-z0-9_-]{3,20}$/.test(login_name))return msg('Логин: 3–20 символов, латинские буквы, цифры, _ или -.');
-  if(!/^\\d{6}$/.test(pin))return msg('PIN должен состоять ровно из 6 цифр.');
+  if(!/^\d{6}$/.test(pin))return msg('PIN должен состоять ровно из 6 цифр.');
   $('signupBtn').disabled=true;msg('Создаём аккаунт…');
   const {data,error}=await sb.functions.invoke('family-auth',{body:{action:'register',login_name,pin,display_name:name,avatar_id:chosen}});
   $('signupBtn').disabled=false;
