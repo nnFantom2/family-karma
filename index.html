@@ -247,7 +247,7 @@ body>.wrap{display:none!important}
    <h4>Начислить или снять баллы</h4>
    <div class="live-row"><select id="scoreMember"></select><select id="scoreDirection"><option value="add">➕ Начислить</option><option value="subtract">➖ Снять</option></select><input id="scoreDelta" type="number" min="1" max="100" step="1" placeholder="Количество баллов"><input id="scoreReason" maxlength="160" placeholder="За что? (обязательно)"></div>
    <button class="live-btn good" id="scoreBtn" style="margin-top:8px">Записать в историю</button>
-   <p class="live-status">Списание создаёт отдельную отрицательную запись в общем аудите. Баланс не опускается ниже нуля.</p>
+   <p class="live-status">Списание создаёт отдельную отрицательную запись в общем аудите. Баланс может стать отрицательным — списание не обрезается до нуля.</p>
    <h4>Создать задание</h4><div class="live-row"><input id="taskTitle" placeholder="Название задания"><input id="taskPoints" type="number" min="1" max="100" placeholder="Базовые баллы"></div><select id="taskType" style="width:100%;margin-top:8px"><option value="team">🤝 Командное — распределить баллы каждому</option><option value="individual">🏁 Индивидуальное — первый забирает</option><option value="correct" selected>🎯 На правильность — проверка ответа</option></select><input id="taskDesc" placeholder="Описание / условия выполнения" style="width:100%;margin-top:8px"><button class="live-btn" id="taskAddBtn" style="margin-top:8px">Добавить задание</button><p class="live-status">В командном режиме администратор отдельно выставит каждому от 0 до 100 баллов. Можно дать бонус за активность.</p>
    <p class="live-status">Все действия проверяются базой данных. История начислений не редактируется задним числом.</p>
   </div>
