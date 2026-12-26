@@ -60,4 +60,134 @@ function render(){people.sort((a,b)=>b.score-a.score);document.querySelector('#p
 function toast(t){const e=document.querySelector('#toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2300)}
 function changeScore(){const n=document.querySelector('#who').value.trim(),d=Number(document.querySelector('#delta').value),p=people.find(x=>x.name.toLowerCase()===n.toLowerCase());if(!p||!Number.isFinite(d)||!d){toast('Проверь имя и количество баллов');return}p.score=Math.max(0,Math.min(100,p.score+d));localStorage.setItem('fk-demo-people',JSON.stringify(people));render();toast('Рейтинг обновлён: '+(d>0?'+':'')+d+' ♡')}
 renderAvatarPicker();renderPending();render();
-</script></body></html>
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+#liveApp{margin:18px 0 28px;background:#fff9ed;border:2px solid #bba98e;padding:18px;box-shadow:5px 6px 0 #c6b79f}
+#liveApp input,#liveApp textarea{font:inherit;padding:10px;border:1px solid #d5c7b2;border-radius:6px;background:#fff}
+.live-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.live-row input{flex:1;min-width:145px}
+.live-btn{border:2px solid #302a2b;background:#efb6c4;padding:9px 13px;border-radius:5px;font-weight:900;box-shadow:2px 3px #302a2b}
+.live-btn.alt{background:#b7dce0}.live-btn.good{background:#c4d8b8}.live-btn:disabled{opacity:.5}
+.live-card{background:#f7efe4;padding:12px;border:1px dashed #cbbba6;margin:9px 0;border-radius:7px}
+.live-status{font-size:13px;color:#846b73;margin:8px 0}.live-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+#liveAvatarGrid{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:12px 0}
+#liveAvatarGrid button{border:2px solid #e1d4c4;background:#f8eee5;border-radius:8px;padding:4px;font-size:28px}
+#liveAvatarGrid button.sel{border-color:#b77e92;background:#f5dce3}
+@media(max-width:500px){#liveAvatarGrid{grid-template-columns:repeat(4,1fr)}}
+</style>
+<section id="liveApp">
+ <div class="heading"><h2>🐹 Семейный аккаунт</h2><small>настоящая общая версия</small></div>
+ <div id="authPanel" class="live-card">
+  <p><b>Войти в семейный клуб или подать заявку</b></p>
+  <div class="live-row"><input id="authName" maxlength="24" placeholder="Имя для профиля (при регистрации)"></div>
+  <div id="liveAvatarGrid"></div>
+  <div class="live-row"><input id="authEmail" type="email" placeholder="Электронная почта"><input id="authPassword" type="password" placeholder="Пароль (от 8 символов)"></div>
+  <div class="live-row" style="margin-top:9px"><button class="live-btn" id="signupBtn">Создать аккаунт</button><button class="live-btn alt" id="loginBtn">Войти</button></div>
+  <p class="live-status" id="authMessage">После регистрации заявка будет ждать одобрения администратора.</p>
+ </div>
+ <div id="memberPanel" hidden>
+  <div class="live-row"><b id="memberGreeting"></b><span id="memberState" class="live-status"></span><button class="live-btn alt" id="logoutBtn">Выйти</button></div>
+  <div id="pendingNotice" class="live-card" hidden>Твоя заявка ещё проверяется. Как только администратор одобрит её, рейтинг станет доступен.</div>
+  <div id="approvedPanel" hidden>
+   <div class="live-grid">
+    <div class="live-card"><h3>Семейный рейтинг</h3><div id="liveLeaderboard"></div></div>
+    <div class="live-card"><h3>Задания</h3><div id="liveTasks"></div></div>
+   </div>
+  </div>
+  <div id="adminPanel" class="live-card" hidden>
+   <h3>🛠 Панель модератора</h3>
+   <h4>Заявки на вступление</h4><div id="profileQueue"></div>
+   <h4>Проверка заданий</h4><div id="submissionQueue"></div>
+   <h4>Начислить или снять баллы</h4>
+   <div class="live-row"><select id="scoreMember"></select><input id="scoreDelta" type="number" placeholder="+ / −"><input id="scoreReason" placeholder="Причина начисления"></div>
+   <button class="live-btn good" id="scoreBtn" style="margin-top:8px">Записать в историю</button>
+   <h4>Создать задание</h4><div class="live-row"><input id="taskTitle" placeholder="Название задания"><input id="taskPoints" type="number" placeholder="Баллы"></div><input id="taskDesc" placeholder="Описание" style="width:100%;margin-top:8px"><button class="live-btn" id="taskAddBtn" style="margin-top:8px">Добавить задание</button>
+   <p class="live-status">Все действия проверяются базой данных. История начислений не редактируется задним числом.</p>
+  </div>
+ </div>
+</section>
+<script>
+(() => {
+ const SB_URL="https://wihpzlegmxpkpetblvbs.supabase.co", SB_KEY="sb_publishable_IcJMB34syvpuw_PhGQptUg_FHUT-ot3";
+ const sb=window.supabase.createClient(SB_URL,SB_KEY);
+ const $=id=>document.getElementById(id);
+ let chosen=0,profile=null,session=null;
+ const hamsters=['🐹','🐹🎀','🐹⭐','🐹🍭','🐹🎂','🐹💗','🐹🕶️','🐹✨','🐹🌈','🐹🧢','🐹🥺','🐹😎'];
+ $('liveAvatarGrid').innerHTML=hamsters.map((h,i)=>'<button type="button" data-i="'+i+'" class="'+(i===0?'sel':'')+'">'+h+'</button>').join('');
+ $('liveAvatarGrid').addEventListener('click',e=>{let b=e.target.closest('button[data-i]');if(!b)return;chosen=+b.dataset.i;document.querySelectorAll('#liveAvatarGrid button').forEach(x=>x.classList.toggle('sel',x===b))});
+ const msg=t=>$('authMessage').textContent=t;
+ const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ async function signUp(){
+  let email=$('authEmail').value.trim(),password=$('authPassword').value,name=$('authName').value.trim();
+  if(name.length<2)return msg('Укажи имя длиной от 2 символов.');
+  if(password.length<8)return msg('Пароль должен содержать минимум 8 символов.');
+  const {error}=await sb.auth.signUp({email,password,options:{data:{display_name:name,avatar_id:chosen}}});
+  if(error)return msg(error.message);
+  msg('Аккаунт создан. Проверь почту, если подтверждение email включено. Заявка ожидает одобрения администратора.');
+ }
+ async function signIn(){
+  const {error}=await sb.auth.signInWithPassword({email:$('authEmail').value.trim(),password:$('authPassword').value});
+  if(error)return msg(error.message);
+ }
+ async function refresh(){
+  const {data:{session:s}}=await sb.auth.getSession();session=s;
+  $('authPanel').hidden=!!s;$('memberPanel').hidden=!s;
+  if(!s)return;
+  const {data:p,error}=await sb.from('profiles').select('*').eq('id',s.user.id).maybeSingle();
+  if(error){$('memberGreeting').textContent='Ошибка профиля';$('memberState').textContent=error.message;return}
+  profile=p;if(!p){$('memberGreeting').textContent=s.user.email;return}
+  $('memberGreeting').textContent='Привет, '+p.display_name+'!';
+  $('memberState').textContent=p.role==='admin'?'Администратор':p.status==='approved'?'Участник клуба':'Заявка на проверке';
+  $('pendingNotice').hidden=p.status!=='pending';
+  $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
+  $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
+  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks()}
+  if(p.role==='admin'&&p.status==='approved')await loadQueues();
+ }
+ async function loadFamily(){
+  const [{data:members,error:e1},{data:events,error:e2}]=await Promise.all([
+   sb.from('profiles').select('id,display_name,avatar_id').eq('status','approved'),
+   sb.from('score_events').select('member_id,points')
+  ]);
+  if(e1||e2)return;
+  const scores={};(events||[]).forEach(x=>scores[x.member_id]=(scores[x.member_id]||0)+x.points);
+  const sorted=(members||[]).map(m=>({...m,score:scores[m.id]||0})).sort((a,b)=>b.score-a.score);
+  $('liveLeaderboard').innerHTML=sorted.map((m,i)=>'<div class="live-row" style="padding:6px 0;border-bottom:1px dashed #d5c7b2"><span>'+(i+1)+'.</span><b>'+safe(m.display_name)+'</b><strong style="margin-left:auto">'+m.score+' ♡</strong></div>').join('')||'Пока никого нет.';
+  $('scoreMember').innerHTML=sorted.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
+ }
+ async function loadTasks(){
+  const {data,error}=await sb.from('tasks').select('*').eq('active',true).order('created_at');
+  if(error)return;
+  $('liveTasks').innerHTML=(data||[]).map(t=>'<div class="live-card"><b>'+safe(t.title)+'</b> <strong>+'+t.points+'</strong><p>'+safe(t.description)+'</p><button class="live-btn" data-task="'+t.id+'">Отправить на проверку</button></div>').join('')||'Активных заданий пока нет.';
+  $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('submissions').insert({member_id:profile.id,task_id:b.dataset.task,note:'Выполнено'});b.disabled=false;alert(error?error.message:'Заявка отправлена администратору!')});
+ }
+ async function loadQueues(){
+  const {data:profiles}=await sb.from('profiles').select('id,display_name,avatar_id,created_at').eq('status','pending').order('created_at');
+  $('profileQueue').innerHTML=(profiles||[]).map(p=>'<div class="live-card"><b>'+safe(p.display_name)+'</b> · аватар №'+(p.avatar_id+1)+' <button class="live-btn good" data-approve="'+p.id+'">Одобрить</button> <button class="live-btn" data-reject="'+p.id+'">Отклонить</button></div>').join('')||'Новых заявок нет.';
+  $('profileQueue').querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.approve,'approved'));
+  $('profileQueue').querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.reject,'rejected'));
+  const {data:subs}=await sb.from('submissions').select('id,note,created_at,profiles(display_name),tasks(title,points)').eq('status','pending').order('created_at');
+  $('submissionQueue').innerHTML=(subs||[]).map(s=>'<div class="live-card"><b>'+safe(s.profiles?.display_name||'Участник')+'</b>: '+safe(s.tasks?.title||s.note)+' (+'+(s.tasks?.points||0)+') <button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button> <button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div>').join('')||'Нет заявок на задания.';
+  $('submissionQueue').querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
+  $('submissionQueue').querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
+ }
+ async function reviewProfile(id,status){
+  const {error}=await sb.from('profiles').update({status,reviewed_at:new Date().toISOString(),reviewed_by:session.user.id}).eq('id',id);
+  if(error)alert(error.message);else await loadQueues();
+ }
+ async function reviewSubmission(id,approved){
+  const {data:s,error}=await sb.from('submissions').select('id,member_id,tasks(points,title)').eq('id',id).single();
+  if(error)return alert(error.message);
+  const {error:updateError}=await sb.from('submissions').update({status:approved?'approved':'rejected',reviewed_at:new Date().toISOString(),reviewed_by:session.user.id}).eq('id',id);
+  if(updateError)return alert(updateError.message);
+  if(approved){const {error:scoreError}=await sb.from('score_events').insert({member_id:s.member_id,points:s.tasks?.points||1,reason:'Задание: '+(s.tasks?.title||'выполнено'),submission_id:id,created_by:session.user.id});if(scoreError)alert(scoreError.message)}
+  await loadQueues();await loadFamily();
+ }
+ $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
+ $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,points=Number($('scoreDelta').value),reason=$('scoreReason').value.trim();if(!member||!points||!reason)return alert('Укажи участника, баллы и причину.');const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});if(error)alert(error.message);else{$('scoreDelta').value='';$('scoreReason').value='';await loadFamily()}};
+ $('taskAddBtn').onclick=async()=>{const title=$('taskTitle').value.trim(),points=Number($('taskPoints').value),description=$('taskDesc').value.trim();if(!title||points<1||points>100)return alert('Проверь название и количество баллов (1–100).');const {error}=await sb.from('tasks').insert({title,description,points});if(error)alert(error.message);else{$('taskTitle').value='';$('taskDesc').value='';$('taskPoints').value='';await loadTasks()}};
+ sb.auth.onAuthStateChange(()=>setTimeout(refresh,0));
+ refresh();
+})();
+</script>
+</body></html>
