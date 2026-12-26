@@ -319,11 +319,11 @@ body>.wrap{display:none!important}
   const start=history.length?new Date(history[0].closed_at):new Date(new Date().getFullYear(),new Date().getMonth(),1);
   const end=new Date();
   label.textContent=new Date(start).toLocaleDateString('ru-RU')+' — '+end.toLocaleDateString('ru-RU');
-  const {data:events,error:eventError}=await sb.from('score_events').select('member_id,points,created_at').gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).limit(5000);
+  const {data:events,error:eventError}=await sb.from('score_events').select('member_id,points,created_at,reason').gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).limit(5000);
   if(eventError){statsEl.textContent='Не удалось загрузить операции: '+eventError.message;return;}
   const totals={};
   (members||[]).forEach(m=>totals[m.id]={...m,earned:0,lost:0,net:0});
-  (events||[]).forEach(e=>{const t=totals[e.member_id];if(!t)return;if(e.points>0)t.earned+=e.points;else if(e.points<0)t.lost+=Math.abs(e.points);t.net+=e.points;});
+  (events||[]).filter(e=>e.reason!=='Сброс месячной кармы').forEach(e=>{const t=totals[e.member_id];if(!t)return;if(e.points>0)t.earned+=e.points;else if(e.points<0)t.lost+=Math.abs(e.points);t.net+=e.points;});
   const rows=Object.values(totals).sort((a,b)=>b.net-a.net||b.earned-a.earned);
   const mostEarned=[...rows].sort((a,b)=>b.earned-a.earned||b.net-a.net)[0];
   const regression=[...rows].sort((a,b)=>a.net-b.net||b.lost-a.lost)[0];
@@ -347,14 +347,14 @@ body>.wrap{display:none!important}
  }
  $('closeMonthBtn').addEventListener('click',async()=>{
   if(!profile||profile.role!=='admin'||profile.status!=='approved')return alert('Только администратор может завершить месяц.');
-  if(!confirm('Завершить текущий месячный период? Результаты сохранятся в архив, а новый зачёт начнётся с этого момента. Общие балансы не изменятся.'))return;
+  if(!confirm('Завершить текущий месячный период? Итоги сохранятся в архив, а текущие баллы ВСЕХ участников обнулятся. История начислений и списаний останется доступна в аудите. Продолжить?'))return;
   const button=$('closeMonthBtn');button.disabled=true;$('monthlyAdminStatus').textContent='Сохраняем результаты…';
   const {data,error}=await sb.rpc('admin_close_month');
   button.disabled=false;
   if(error){$('monthlyAdminStatus').textContent='Не удалось завершить месяц: '+error.message;return;}
-  $('monthlyAdminStatus').textContent='Итоги сохранены в архив. Новый месячный зачёт начался ♡';
+  $('monthlyAdminStatus').textContent='Итоги сохранены в архив. Балансы обнулены — новый месяц начался с нуля ♡';
   await loadMonthly();await loadFamily();await loadScoreAudit();
-  alert('Месяц завершён! Итоги сохранены в архиве.');
+  alert('Месяц завершён! Итоги сохранены, баллы всех участников обнулены. История операций сохранена.');
  });
  async function loadScoreAudit(){
   const [{data:events,error:eventError},{data:members,error:memberError}]=await Promise.all([
