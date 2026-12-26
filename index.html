@@ -222,7 +222,7 @@ body>.wrap{display:none!important}
   if(e1||e2)return;
   const scores={};(events||[]).forEach(x=>scores[x.member_id]=(scores[x.member_id]||0)+x.points);
   const sorted=(members||[]).map(m=>({...m,score:scores[m.id]||0})).sort((a,b)=>b.score-a.score);
-  $('liveLeaderboard').innerHTML=sorted.map((m,i)=>'<div class="live-row" style="padding:7px 0;border-bottom:1px dashed #d5c7b2"><span style="font:18px Patrick Hand;color:#a66b83">'+(i+1)+'.</span><span style="font-size:25px">'+(hamsters[m.avatar_id]||'🐹')+'</span><b>'+safe(m.display_name)+'</b><strong style="margin-left:auto">'+m.score+' ♡</strong></div>').join('')||'Пока никого нет.';
+  $('liveLeaderboard').innerHTML=sorted.map((m,i)=>'<div class="live-row" style="padding:7px 0;border-bottom:1px dashed #d5c7b2"><span style="font:18px Patrick Hand;color:#a66b83">'+(i+1)+'.</span><span style="font-size:25px">'+avatarHtml(m.avatar_id,38)+'</span><b>'+safe(m.display_name)+'</b><strong style="margin-left:auto">'+m.score+' ♡</strong></div>').join('')||'Пока никого нет.';
   $('scoreMember').innerHTML=sorted.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
  }
  async function loadPersonalData(){
@@ -247,7 +247,7 @@ body>.wrap{display:none!important}
  }
  async function loadQueues(){
   const {data:profiles}=await sb.from('profiles').select('id,display_name,avatar_id,created_at').eq('status','pending').order('created_at');
-  $('profileQueue').innerHTML=(profiles||[]).map(p=>'<div class="live-card"><span style="font-size:25px">'+(hamsters[p.avatar_id]||'🐹')+'</span> <b>'+safe(p.display_name)+'</b> · аватар №'+(p.avatar_id+1)+' <button class="live-btn good" data-approve="'+p.id+'">Одобрить</button> <button class="live-btn" data-reject="'+p.id+'">Отклонить</button></div>').join('')||'Новых заявок нет.';
+  $('profileQueue').innerHTML=(profiles||[]).map(p=>'<div class="live-card"><span style="font-size:25px">'+avatarHtml(p.avatar_id,38)+'</span> <b>'+safe(p.display_name)+'</b> · аватар №'+(p.avatar_id+1)+' <button class="live-btn good" data-approve="'+p.id+'">Одобрить</button> <button class="live-btn" data-reject="'+p.id+'">Отклонить</button></div>').join('')||'Новых заявок нет.';
   $('profileQueue').querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.approve,'approved'));
   $('profileQueue').querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.reject,'rejected'));
 
