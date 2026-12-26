@@ -106,6 +106,13 @@ body>.wrap{display:none!important}
 #liveApp #profileQueue .live-card,#liveApp #submissionQueue .live-card{background:#f7e9eb}
 #liveApp .live-grid{grid-template-columns:1fr 1fr}
 #liveApp .live-status{line-height:1.4}
+#liveApp #profileEditCard{background:#fff8eb;border:1px dashed #c99aaa;padding:14px;margin:12px 0}
+#liveApp #profileEditGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:10px 0}
+#liveApp #profileEditGrid button{border:1px solid #ddcdbb;background:#f6eadf;border-radius:4px;padding:7px 3px;font-size:26px}
+#liveApp #profileEditGrid button.sel{border:2px solid #ae7187;background:#f3d9e0}
+#liveApp #profileEditGrid small{display:block;font:10px 'Patrick Hand',cursive}
+@media(max-width:600px){#liveApp #profileEditGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
 #liveApp .live-row{margin:8px 0}
 #liveApp .live-btn:active{transform:translate(2px,3px);box-shadow:none}
 @media(max-width:600px){#liveApp{margin:12px;padding:15px}#liveApp .live-grid{grid-template-columns:1fr}#liveApp #liveAvatarGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -123,6 +130,16 @@ body>.wrap{display:none!important}
  </div>
  <div id="memberPanel" hidden>
   <div class="live-row"><b id="memberGreeting"></b><span id="memberState" class="live-status"></span><button class="live-btn alt" id="logoutBtn">Выйти</button></div>
+  <div id="profileEditCard" hidden>
+   <div class="live-row"><b>✎ Мой профиль</b><button class="live-btn alt" id="editProfileBtn">Изменить имя и аватар</button></div>
+   <div id="profileEditForm" hidden>
+    <p class="live-status">Выбери хомячка и укажи имя. Изменения появятся у всей семьи только после одобрения администратора.</p>
+    <input id="profileEditName" maxlength="24" placeholder="Новое имя или никнейм" style="width:100%">
+    <div id="profileEditGrid"></div>
+    <button class="live-btn" id="sendProfileChangeBtn">Отправить на модерацию ♡</button>
+    <span id="profileChangeStatus" class="live-status"></span>
+   </div>
+  </div>
   <div id="pendingNotice" class="live-card" hidden>Твоя заявка ещё проверяется. Как только администратор одобрит её, рейтинг станет доступен.</div>
   <div id="approvedPanel" hidden>
    <div class="heading"><h2>♡ Семейная страница</h2><small>твой вклад в семейную карму</small></div>
@@ -136,6 +153,7 @@ body>.wrap{display:none!important}
   <div id="adminPanel" class="live-card" hidden>
    <h3>🛠 Панель модератора</h3>
    <h4>Заявки на вступление</h4><div id="profileQueue"></div>
+   <h4>Изменения профиля</h4><div id="profileChangeQueue"></div>
    <h4>Проверка заданий</h4><div id="submissionQueue"></div>
    <h4>Начислить или снять баллы</h4>
    <div class="live-row"><select id="scoreMember"></select><input id="scoreDelta" type="number" placeholder="+ / −"><input id="scoreReason" placeholder="Причина начисления"></div>
@@ -150,7 +168,7 @@ body>.wrap{display:none!important}
  const SB_URL="https://wihpzlegmxpkpetblvbs.supabase.co", SB_KEY="sb_publishable_IcJMB34syvpuw_PhGQptUg_FHUT-ot3";
  const sb=window.supabase.createClient(SB_URL,SB_KEY);
  const $=id=>document.getElementById(id);
- let chosen=0,profile=null,session=null;
+ let chosen=0,profile=null,session=null,chosenProfileAvatar=0;
  const hamsters=['🐹🎈','🐹🎀','🐹⭐','🐹🍭','🐹🎂','🐹💗','🐹🕶️','🐹✨','🐹🌈','🐹🧢','🐹🥺','🐹😎','🐹🧁','🐹🌸','🐹💤','🐹💧','🐹💕','🐹🤍','🐹🎉','🐹🧢','🐹🍓','🐹🪄','🐹👑','🐹🎁','🐹🥳','🐹😳','🐹😤','🐹🤓','🐹💐'];
  $('liveAvatarGrid').innerHTML=hamsters.map((h,i)=>'<button type="button" data-i="'+i+'" class="'+(i===0?'sel':'')+'"><span>'+h+'</span><small style="display:block;font:10px Patrick Hand;color:#8d7770">№ '+(i+1)+'</small></button>').join('');
  $('liveAvatarGrid').addEventListener('click',e=>{let b=e.target.closest('button[data-i]');if(!b)return;chosen=+b.dataset.i;document.querySelectorAll('#liveAvatarGrid button').forEach(x=>x.classList.toggle('sel',x===b))});
@@ -176,6 +194,11 @@ body>.wrap{display:none!important}
   if(error){$('memberGreeting').textContent='Ошибка профиля';$('memberState').textContent=error.message;return}
   profile=p;if(!p){$('memberGreeting').textContent=s.user.email;return}
   $('memberGreeting').textContent='Привет, '+p.display_name+'!';
+  $('profileEditCard').hidden=p.status!=='approved'||p.role==='admin';
+  $('profileEditName').value=p.display_name;
+  chosenProfileAvatar=p.avatar_id;
+  renderProfileAvatarPicker();
+  await loadProfileChangeStatus();
   $('memberState').textContent=p.role==='admin'?'Администратор':p.status==='approved'?'Участник клуба':'Заявка на проверке';
   $('pendingNotice').hidden=p.status!=='pending';
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
@@ -219,10 +242,40 @@ body>.wrap{display:none!important}
   $('profileQueue').innerHTML=(profiles||[]).map(p=>'<div class="live-card"><span style="font-size:25px">'+(hamsters[p.avatar_id]||'🐹')+'</span> <b>'+safe(p.display_name)+'</b> · аватар №'+(p.avatar_id+1)+' <button class="live-btn good" data-approve="'+p.id+'">Одобрить</button> <button class="live-btn" data-reject="'+p.id+'">Отклонить</button></div>').join('')||'Новых заявок нет.';
   $('profileQueue').querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.approve,'approved'));
   $('profileQueue').querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.reject,'rejected'));
+
+  const {data:changes}=await sb.from('profile_change_requests').select('id,member_id,requested_name,requested_avatar_id,created_at,profiles(display_name)').eq('status','pending').order('created_at');
+  $('profileChangeQueue').innerHTML=(changes||[]).map(c=>'<div class="live-card"><b>'+safe(c.profiles?.display_name||'Участник')+'</b> хочет изменить профиль на <strong>'+safe(c.requested_name)+'</strong> · '+(hamsters[c.requested_avatar_id]||'🐹')+' <button class="live-btn good" data-pchange-approve="'+c.id+'">Одобрить</button> <button class="live-btn" data-pchange-reject="'+c.id+'">Отклонить</button></div>').join('')||'Нет заявок на изменение профиля.';
+  $('profileChangeQueue').querySelectorAll('[data-pchange-approve]').forEach(b=>b.onclick=()=>reviewProfileChange(b.dataset.pchangeApprove,true));
+  $('profileChangeQueue').querySelectorAll('[data-pchange-reject]').forEach(b=>b.onclick=()=>reviewProfileChange(b.dataset.pchangeReject,false));
   const {data:subs}=await sb.from('submissions').select('id,note,created_at,profiles(display_name),tasks(title,points)').eq('status','pending').order('created_at');
   $('submissionQueue').innerHTML=(subs||[]).map(s=>'<div class="live-card"><b>'+safe(s.profiles?.display_name||'Участник')+'</b>: '+safe(s.tasks?.title||s.note)+' (+'+(s.tasks?.points||0)+') <button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button> <button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div>').join('')||'Нет заявок на задания.';
   $('submissionQueue').querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
   $('submissionQueue').querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
+ }
+
+ function renderProfileAvatarPicker(){
+  const el=$('profileEditGrid');if(!el)return;
+  el.innerHTML=hamsters.map((h,i)=>'<button type="button" data-profile-avatar="'+i+'" class="'+(i===chosenProfileAvatar?'sel':'')+'">'+h+'<small>№ '+(i+1)+'</small></button>').join('');
+ }
+ $('profileEditGrid').addEventListener('click',e=>{const b=e.target.closest('[data-profile-avatar]');if(!b)return;chosenProfileAvatar=Number(b.dataset.profileAvatar);renderProfileAvatarPicker()});
+ $('editProfileBtn').onclick=()=>{$('profileEditForm').hidden=!$('profileEditForm').hidden};
+ async function loadProfileChangeStatus(){
+  const {data,error}=await sb.from('profile_change_requests').select('requested_name,status').eq('member_id',profile.id).eq('status','pending').maybeSingle();
+  $('profileChangeStatus').textContent=error?'Не удалось проверить статус заявки.':data?'Заявка на изменение профиля ожидает проверки.':'';
+ }
+ $('sendProfileChangeBtn').onclick=async()=>{
+  const name=$('profileEditName').value.trim();
+  if(name.length<2||name.length>24)return alert('Имя должно содержать от 2 до 24 символов.');
+  if(name.toLowerCase()===profile.display_name.toLowerCase()&&chosenProfileAvatar===profile.avatar_id)return alert('Ты не изменил имя или аватар.');
+  const {error}=await sb.from('profile_change_requests').insert({member_id:profile.id,requested_name:name,requested_avatar_id:chosenProfileAvatar});
+  if(error)return alert(error.code==='23505'?'У тебя уже есть заявка на модерации.':error.message);
+  $('profileChangeStatus').textContent='Заявка отправлена! Старый профиль останется видимым до одобрения.';
+  $('sendProfileChangeBtn').disabled=true;
+ };
+ async function reviewProfileChange(id,approve){
+  const {error}=await sb.rpc('review_profile_change',{p_request_id:id,p_approve:approve});
+  if(error)return alert(error.message);
+  await loadQueues();await refresh();
  }
  async function reviewProfile(id,status){
   const {error}=await sb.from('profiles').update({status,reviewed_at:new Date().toISOString(),reviewed_by:session.user.id}).eq('id',id);
@@ -234,6 +287,7 @@ body>.wrap{display:none!important}
   await loadQueues();await loadFamily();
  }
  $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
+ $('sendProfileChangeBtn').disabled=false;
  $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,points=Number($('scoreDelta').value),reason=$('scoreReason').value.trim();if(!member||!points||!reason)return alert('Укажи участника, баллы и причину.');const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});if(error)alert(error.message);else{$('scoreDelta').value='';$('scoreReason').value='';await loadFamily()}};
  $('taskAddBtn').onclick=async()=>{const title=$('taskTitle').value.trim(),points=Number($('taskPoints').value),description=$('taskDesc').value.trim();if(!title||points<1||points>100)return alert('Проверь название и количество баллов (1–100).');const {error}=await sb.from('tasks').insert({title,description,points});if(error)alert(error.message);else{$('taskTitle').value='';$('taskDesc').value='';$('taskPoints').value='';await loadTasks()}};
  sb.auth.onAuthStateChange(()=>setTimeout(refresh,0));
