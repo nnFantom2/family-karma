@@ -63,6 +63,12 @@ renderAvatarPicker();renderPending();render();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
+/* Respect hidden state even when a component has display:grid/flex styles. */
+#liveApp [hidden]{display:none!important}
+#liveApp #approvedPanel{display:grid;grid-template-columns:1fr}
+#liveApp #adminPanel{margin-top:22px}
+#liveApp #adminPanel h3{margin-top:0}
+#liveApp #memberPanel{display:block}
 #liveApp{margin:18px 0 28px;background:#fff9ed;border:2px solid #bba98e;padding:18px;box-shadow:5px 6px 0 #c6b79f}
 #liveApp input,#liveApp textarea{font:inherit;padding:10px;border:1px solid #d5c7b2;border-radius:6px;background:#fff}
 .live-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.live-row input{flex:1;min-width:145px}
