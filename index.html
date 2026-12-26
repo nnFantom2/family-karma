@@ -222,7 +222,7 @@ body>.wrap{display:none!important}
    <div class="live-row"><select id="scoreMember"></select><select id="scoreDirection"><option value="add">➕ Начислить</option><option value="subtract">➖ Снять</option></select><input id="scoreDelta" type="number" min="1" max="100" step="1" placeholder="Количество баллов"><input id="scoreReason" maxlength="160" placeholder="За что? (обязательно)"></div>
    <button class="live-btn good" id="scoreBtn" style="margin-top:8px">Записать в историю</button>
    <p class="live-status">Списание создаёт отдельную отрицательную запись в общем аудите. Баланс не опускается ниже нуля.</p>
-   <h4>Создать задание</h4><div class="live-row"><input id="taskTitle" placeholder="Название задания"><input id="taskPoints" type="number" placeholder="Баллы"></div><input id="taskDesc" placeholder="Описание" style="width:100%;margin-top:8px"><button class="live-btn" id="taskAddBtn" style="margin-top:8px">Добавить задание</button>
+   <h4>Создать задание</h4><div class="live-row"><input id="taskTitle" placeholder="Название задания"><input id="taskPoints" type="number" min="1" max="100" placeholder="Базовые баллы"></div><select id="taskType" style="width:100%;margin-top:8px"><option value="team">🤝 Командное — распределить баллы каждому</option><option value="individual">🏁 Индивидуальное — первый забирает</option><option value="correct" selected>🎯 На правильность — проверка ответа</option></select><input id="taskDesc" placeholder="Описание / условия выполнения" style="width:100%;margin-top:8px"><button class="live-btn" id="taskAddBtn" style="margin-top:8px">Добавить задание</button><p class="live-status">В командном режиме администратор отдельно выставит каждому от 0 до 100 баллов. Можно дать бонус за активность.</p>
    <p class="live-status">Все действия проверяются базой данных. История начислений не редактируется задним числом.</p>
   </div>
  </div>
@@ -451,18 +451,53 @@ body>.wrap{display:none!important}
  async function loadTasks(){
   const {data,error}=await sb.from('tasks').select('*').eq('active',true).order('created_at');
   if(error){$('liveTasks').innerHTML='<div class="live-card">Не удалось загрузить задания: '+safe(error.message)+'</div>';return;}
-  $('liveTasks').innerHTML=(data||[]).map(t=>'<div class="live-card"><div class="live-row" style="justify-content:space-between"><b>'+safe(t.title)+'</b><strong>+'+t.points+' ♡</strong></div><p>'+safe(t.description||'')+'</p><div class="live-row"><button class="live-btn" data-task="'+t.id+'">Отправить на проверку</button>'+(profile?.role==='admin'?'<button class="live-btn alt" data-task-delete="'+t.id+'">Удалить задание</button>':'')+'</div></div>').join('')||'Активных заданий пока нет.';
-  $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('submissions').insert({member_id:profile.id,task_id:b.dataset.task,note:'Выполнено'});b.disabled=false;if(error)alert('Не удалось отправить задание: '+error.message);else{alert('Заявка отправлена администратору на проверку!');if(profile.role==='admin')await loadSubmissionQueue()}});
-  $('liveTasks').querySelectorAll('[data-task-delete]').forEach(b=>b.onclick=async()=>{const task=(data||[]).find(t=>t.id===b.dataset.taskDelete);if(!task||!confirm('Убрать задание «'+task.title+'» из списка? Старые заявки и история сохранятся.'))return;b.disabled=true;const {error}=await sb.from('tasks').update({active:false}).eq('id',task.id).eq('active',true);b.disabled=false;if(error){alert('Не удалось удалить задание: '+error.message);return;}await loadTasks();alert('Задание удалено из активного списка. История сохранена.')});
+  const {data:mine}=await sb.from('submissions').select('task_id,status').eq('member_id',profile.id).in('status',['pending','approved']);
+  const submitted=new Set((mine||[]).map(x=>x.task_id));
+  const labels={team:'🤝 Командное',individual:'🏁 Индивидуальное',correct:'🎯 На правильность'};
+  $('liveTasks').innerHTML=(data||[]).map(t=>{
+    const type=t.task_type||'correct',done=submitted.has(t.id);
+    const action=type==='individual'?'Забрать задание первым':type==='team'?'Отправить участие':'Отправить на проверку';
+    const hint=type==='team'?'Баллы каждому участнику администратор назначит отдельно.':type==='individual'?'Побеждает первый отправивший. Задание сразу закроется для остальных.':'Баллы начислятся после проверки правильности.';
+    return '<div class="live-card"><div class="live-row" style="justify-content:space-between"><b>'+safe(t.title)+'</b><strong>до +'+t.points+' ♡</strong></div><small>'+labels[type]+'</small><p>'+safe(t.description||'')+'</p><p class="live-status">'+hint+'</p><div class="live-row"><button class="live-btn" data-task="'+t.id+'" data-task-type="'+type+'" '+(done?'disabled':'')+'>'+(done?'Уже отправлено ✓':action)+'</button>'+(profile?.role==='admin'?'<button class="live-btn alt" data-task-delete="'+t.id+'">Удалить задание</button>':'')+'</div></div>';
+  }).join('')||'Активных заданий пока нет.';
+  $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    const taskId=b.dataset.task, type=b.dataset.taskType;
+    const result=type==='individual'
+      ? await sb.rpc('claim_individual_task',{p_task_id:taskId})
+      : await sb.rpc('submit_family_task',{p_task_id:taskId,p_note:'Выполнено'});
+    if(result.error){b.disabled=false;alert('Не удалось отправить задание: '+result.error.message);await loadTasks();return;}
+    if(type==='individual'){alert('Ты успел первым! Задание закрыто, баллы начислены 🏆');await loadFamily();await loadScoreAudit();}
+    else alert(type==='team'?'Участие отправлено. После общего выполнения администратор распределит баллы.':'Ответ отправлен на проверку правильности.');
+    await loadTasks();
+    if(profile.role==='admin')await loadSubmissionQueue();
+  });
+  $('liveTasks').querySelectorAll('[data-task-delete]').forEach(b=>b.onclick=async()=>{
+    const task=(data||[]).find(t=>t.id===b.dataset.taskDelete);
+    if(!task||!confirm('Убрать задание «'+task.title+'» из списка? Старые заявки и история сохранятся.'))return;
+    b.disabled=true;const {error}=await sb.from('tasks').update({active:false}).eq('id',task.id).eq('active',true);b.disabled=false;
+    if(error){alert('Не удалось удалить задание: '+error.message);return;}
+    await loadTasks();alert('Задание удалено из активного списка. История сохранена.');
+  });
  }
  async function loadSubmissionQueue(){
   const box=$('submissionQueue');if(!box)return;
   box.innerHTML='Обновляем заявки…';
-  const {data,error}=await sb.from('submissions').select('id,note,created_at,member_id,task_id,profiles!submissions_member_id_fkey(display_name),tasks!submissions_task_id_fkey(title,points)').eq('status','pending').order('created_at',{ascending:true});
+  const {data,error}=await sb.from('submissions').select('id,note,created_at,member_id,task_id,profiles!submissions_member_id_fkey(display_name),tasks!submissions_task_id_fkey(title,points,task_type)').eq('status','pending').order('created_at',{ascending:true});
   if(error){box.innerHTML='<div class="live-card">Не удалось загрузить заявки: '+safe(error.message)+'<br><button class="live-btn alt" id="submissionRetryBtn" type="button">Повторить</button></div>';$('submissionRetryBtn').onclick=loadSubmissionQueue;return;}
-  box.innerHTML='<p class="live-status">Ожидают проверки: '+(data||[]).length+'</p>'+((data||[]).map(s=>'<div class="live-card"><div class="live-row"><b>'+safe(s.profiles?.display_name||'Участник')+'</b><small>'+new Date(s.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(s.tasks?.title||s.note||'Задание')+'</p><strong>+'+(s.tasks?.points||0)+' ♡</strong><div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div></div>').join('')||'Нет заявок на проверку.');
+  box.innerHTML='<p class="live-status">Ожидают проверки / распределения: '+(data||[]).length+'</p>'+((data||[]).map(s=>{
+    const team=s.tasks?.task_type==='team';
+    return '<div class="live-card"><div class="live-row"><b>'+safe(s.profiles?.display_name||'Участник')+'</b><small>'+new Date(s.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(s.tasks?.title||s.note||'Задание')+'</p><strong>'+(team?'Командное · базовая награда +'+(s.tasks?.points||0):'Награда +'+(s.tasks?.points||0))+' ♡</strong>'+(team?'<p class="live-status">Укажи личную награду: 0 — если почти не участвовал; больше базовой — за активную работу.</p><div class="live-row"><input data-team-points="'+s.id+'" type="number" min="0" max="100" step="1" value="'+(s.tasks?.points||0)+'" aria-label="Баллы участнику"><button class="live-btn good" data-teamreview="'+s.id+'">Сохранить баллы</button></div>':'<div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div>')+'</div>';
+  }).join('')||'Нет заявок на проверку.');
   box.querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
   box.querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
+  box.querySelectorAll('[data-teamreview]').forEach(b=>b.onclick=async()=>{
+    const input=box.querySelector('[data-team-points="'+b.dataset.teamreview+'"]'),points=Number(input?.value);
+    if(!Number.isInteger(points)||points<0||points>100)return alert('Укажи целое число от 0 до 100. Ноль тоже допустим.');
+    b.disabled=true;const {error}=await sb.rpc('review_team_submission',{p_submission_id:b.dataset.teamreview,p_points:points});b.disabled=false;
+    if(error)return alert('Не удалось сохранить баллы: '+error.message);
+    await loadSubmissionQueue();await loadFamily();await loadScoreAudit();
+  });
  }
  async function loadQueues(){
   const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
@@ -569,7 +604,7 @@ body>.wrap{display:none!important}
  $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('legacyLoginBtn').onclick=legacySignIn;$('logoutBtn').onclick=async()=>{await disablePushNotifications(true);await sb.auth.signOut();};
  $('sendProfileChangeBtn').disabled=false;
  $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,magnitude=Number($('scoreDelta').value),direction=$('scoreDirection').value,reason=$('scoreReason').value.trim();if(!member||!Number.isInteger(magnitude)||magnitude<1||magnitude>100||!reason)return alert('Выбери участника, укажи целое число от 1 до 100 и причину.');const points=direction==='subtract'?-magnitude:magnitude; $('scoreBtn').disabled=true;const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});$('scoreBtn').disabled=false;if(error)alert('Не удалось записать операцию: '+error.message);else{$('scoreDelta').value='';$('scoreReason').value='';$('scoreDirection').value='add';await loadFamily();await loadScoreAudit();alert(points>0?'Баллы начислены!':'Баллы списаны!')}};
- $('taskAddBtn').onclick=async()=>{const title=$('taskTitle').value.trim(),points=Number($('taskPoints').value),description=$('taskDesc').value.trim();if(!title||points<1||points>100)return alert('Проверь название и количество баллов (1–100).');const {error}=await sb.from('tasks').insert({title,description,points});if(error)alert(error.message);else{$('taskTitle').value='';$('taskDesc').value='';$('taskPoints').value='';await loadTasks()}};
+ $('taskAddBtn').onclick=async()=>{const title=$('taskTitle').value.trim(),points=Number($('taskPoints').value),description=$('taskDesc').value.trim();if(!title||!Number.isInteger(points)||points<1||points>100)return alert('Проверь название и количество баллов (1–100).');const task_type=$('taskType').value;const {error}=await sb.from('tasks').insert({title,description,points,task_type});if(error)alert(error.message);else{$('taskTitle').value='';$('taskDesc').value='';$('taskPoints').value='';$('taskType').value='correct';await loadTasks()}};
  sb.auth.onAuthStateChange(()=>setTimeout(refresh,0));
  refresh();
 })();
