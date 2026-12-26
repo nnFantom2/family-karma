@@ -458,7 +458,7 @@ body>.wrap{display:none!important}
     const type=t.task_type||'correct',done=submitted.has(t.id);
     const action=type==='individual'?'Забрать задание первым':type==='team'?'Отправить участие':'Отправить на проверку';
     const hint=type==='team'?'Баллы каждому участнику администратор назначит отдельно.':type==='individual'?'Побеждает первый отправивший. Задание сразу закроется для остальных.':'Баллы начислятся после проверки правильности.';
-    return '<div class="live-card"><div class="live-row" style="justify-content:space-between"><b>'+safe(t.title)+'</b><strong>до +'+t.points+' ♡</strong></div><small>'+labels[type]+'</small><p>'+safe(t.description||'')+'</p><p class="live-status">'+hint+'</p><div class="live-row"><button class="live-btn" data-task="'+t.id+'" data-task-type="'+type+'" '+(done?'disabled':'')+'>'+(done?'Уже отправлено ✓':action)+'</button>'+(profile?.role==='admin'?'<button class="live-btn alt" data-task-delete="'+t.id+'">Удалить задание</button>':'')+'</div></div>';
+    return '<div class="live-card"><div class="live-row" style="justify-content:space-between"><b>'+safe(t.title)+'</b><strong>до +'+t.points+' ♡</strong></div><small>'+labels[type]+'</small><p>'+safe(t.description||'')+'</p><p class="live-status">'+hint+'</p><div class="live-row"><button class="live-btn" data-task="'+t.id+'" data-task-type="'+type+'" '+(done?'disabled':'')+'>'+(done?'Уже отправлено ✓':action)+'</button>'+(profile?.role==='admin'?(type==='team'?'<button class="live-btn good" data-team-distribute="'+t.id+'">Распределить награды всем</button>':'')+'<button class="live-btn alt" data-task-delete="'+t.id+'">Удалить задание</button>':'')+'</div></div>';
   }).join('')||'Активных заданий пока нет.';
   $('liveTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{
     b.disabled=true;
@@ -471,6 +471,25 @@ body>.wrap{display:none!important}
     else alert(type==='team'?'Участие отправлено. После общего выполнения администратор распределит баллы.':'Ответ отправлен на проверку правильности.');
     await loadTasks();
     if(profile.role==='admin')await loadSubmissionQueue();
+  });
+  $('liveTasks').querySelectorAll('[data-team-distribute]').forEach(b=>b.onclick=async()=>{
+    const task=(data||[]).find(t=>t.id===b.dataset.teamDistribute);if(!task)return;
+    const {data:members,error}=await sb.from('profiles').select('id,display_name').eq('status','approved').eq('role','member').order('created_at');
+    if(error)return alert('Не удалось загрузить участников: '+error.message);
+    if(!members?.length)return alert('Нет одобренных участников для распределения.');
+    const awards=[];
+    for(const member of members){
+      const raw=prompt('Сколько кармы начислить участнику «'+member.display_name+'»?\n0 — если почти не участвовал. Можно указать больше базовой награды за активную работу.\nДопустимо от 0 до 100.',String(task.points));
+      if(raw===null)return;
+      const points=Number(raw);
+      if(!Number.isInteger(points)||points<0||points>100)return alert('Для '+member.display_name+' укажи целое число от 0 до 100. Распределение не выполнено.');
+      awards.push({member_id:member.id,points});
+    }
+    if(!confirm('Сохранить награды для всех '+awards.length+' участников и закрыть командное задание «'+task.title+'»?'))return;
+    b.disabled=true;const {error:awardError}=await sb.rpc('admin_distribute_team_task',{p_task_id:task.id,p_awards:awards});b.disabled=false;
+    if(awardError)return alert('Не удалось распределить награды: '+awardError.message);
+    alert('Награды распределены! Участники получили уведомления, задание закрыто 🤝');
+    await loadTasks();await loadSubmissionQueue();await loadFamily();await loadScoreAudit();
   });
   $('liveTasks').querySelectorAll('[data-task-delete]').forEach(b=>b.onclick=async()=>{
     const task=(data||[]).find(t=>t.id===b.dataset.taskDelete);
@@ -487,17 +506,10 @@ body>.wrap{display:none!important}
   if(error){box.innerHTML='<div class="live-card">Не удалось загрузить заявки: '+safe(error.message)+'<br><button class="live-btn alt" id="submissionRetryBtn" type="button">Повторить</button></div>';$('submissionRetryBtn').onclick=loadSubmissionQueue;return;}
   box.innerHTML='<p class="live-status">Ожидают проверки / распределения: '+(data||[]).length+'</p>'+((data||[]).map(s=>{
     const team=s.tasks?.task_type==='team';
-    return '<div class="live-card"><div class="live-row"><b>'+safe(s.profiles?.display_name||'Участник')+'</b><small>'+new Date(s.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(s.tasks?.title||s.note||'Задание')+'</p><strong>'+(team?'Командное · базовая награда +'+(s.tasks?.points||0):'Награда +'+(s.tasks?.points||0))+' ♡</strong>'+(team?'<p class="live-status">Укажи личную награду: 0 — если почти не участвовал; больше базовой — за активную работу.</p><div class="live-row"><input data-team-points="'+s.id+'" type="number" min="0" max="100" step="1" value="'+(s.tasks?.points||0)+'" aria-label="Баллы участнику"><button class="live-btn good" data-teamreview="'+s.id+'">Сохранить баллы</button></div>':'<div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div>')+'</div>';
+    return '<div class="live-card"><div class="live-row"><b>'+safe(s.profiles?.display_name||'Участник')+'</b><small>'+new Date(s.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(s.tasks?.title||s.note||'Задание')+'</p><strong>'+(team?'Командное · распределение всем участникам':'Награда +'+(s.tasks?.points||0))+' ♡</strong>'+(team?'<p class="live-status">Итоговые баллы для всех участников задаются кнопкой «Распределить награды всем» в карточке командного задания.</p>':'<div class="live-row" style="margin-top:8px"><button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button><button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div>')+'</div>';
   }).join('')||'Нет заявок на проверку.');
   box.querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
   box.querySelectorAll('[data-subreject]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subreject,false));
-  box.querySelectorAll('[data-teamreview]').forEach(b=>b.onclick=async()=>{
-    const input=box.querySelector('[data-team-points="'+b.dataset.teamreview+'"]'),points=Number(input?.value);
-    if(!Number.isInteger(points)||points<0||points>100)return alert('Укажи целое число от 0 до 100. Ноль тоже допустим.');
-    b.disabled=true;const {error}=await sb.rpc('review_team_submission',{p_submission_id:b.dataset.teamreview,p_points:points});b.disabled=false;
-    if(error)return alert('Не удалось сохранить баллы: '+error.message);
-    await loadSubmissionQueue();await loadFamily();await loadScoreAudit();
-  });
  }
  async function loadQueues(){
   const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
