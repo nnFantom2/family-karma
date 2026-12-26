@@ -181,7 +181,7 @@ body>.wrap{display:none!important}
    <h4>Участники семьи и доступ</h4><div id="familyMembersQueue">Загрузка участников…</div>
    <h4>Заявки на вступление</h4><div id="profileQueue"></div>
    <h4>Изменения профиля</h4><div id="profileChangeQueue"></div>
-   <h4>Проверка заданий</h4><div id="submissionQueue"></div>
+   <div class="live-row" style="align-items:center"><h4 style="margin:0">Проверка заданий</h4><button class="live-btn alt" id="submissionRefreshBtn" type="button">Обновить заявки</button></div><div id="submissionQueue">Загрузка заявок…</div>
    <h4>♡ Вишлисты семьи</h4><div id="wishlistAdminQueue">Загружаем пожелания…</div>
    <h4>Начислить или снять баллы</h4>
    <div class="live-row"><select id="scoreMember"></select><input id="scoreDelta" type="number" placeholder="+ / −"><input id="scoreReason" placeholder="Причина начисления"></div>
@@ -295,6 +295,7 @@ body>.wrap{display:none!important}
  $('auditMemberFilter').addEventListener('change',loadScoreAudit);
  $('auditTypeFilter').addEventListener('change',loadScoreAudit);
  $('auditRefreshBtn').addEventListener('click',loadScoreAudit);
+ $('submissionRefreshBtn').addEventListener('click',loadQueues);
  async function loadPersonalData(){
   const {data:wishlist,error:wishlistError}=await sb.from('wishlists').select('wishes,updated_at').eq('member_id',profile.id).maybeSingle();
   $('wishlistText').value=wishlist?.wishes||'';
