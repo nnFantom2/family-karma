@@ -329,8 +329,8 @@ body>.wrap{display:none!important}
       const clean=display_name.trim();if(clean.length<2||clean.length>24){alert('Имя должно содержать от 2 до 24 символов.');return}
       if(clean.toLowerCase()===member.display_name.toLowerCase())return;
       if(!confirm('Изменить имя участника «'+member.display_name+'» на «'+clean+'»?'))return;
-      b.disabled=true;const {data,error}=await sb.functions.invoke('family-member-admin',{body:{action:'rename',member_id:member.id,display_name:clean}});
-      b.disabled=false;if(error||data?.error){alert(data?.error||error.message);return}
+      b.disabled=true;const {error}=await sb.rpc('admin_rename_member',{p_member_id:member.id,p_display_name:clean});
+      b.disabled=false;if(error){alert(error.message);return}
       await loadQueues();await loadFamily();await loadScoreAudit();alert('Имя участника изменено.');
     });
   $('familyMembersQueue').querySelectorAll('[data-reset-pin]').forEach(b=>b.onclick=async()=>{
