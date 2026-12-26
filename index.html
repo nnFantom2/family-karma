@@ -125,9 +125,12 @@ body>.wrap{display:none!important}
   <div class="live-row"><b id="memberGreeting"></b><span id="memberState" class="live-status"></span><button class="live-btn alt" id="logoutBtn">Выйти</button></div>
   <div id="pendingNotice" class="live-card" hidden>Твоя заявка ещё проверяется. Как только администратор одобрит её, рейтинг станет доступен.</div>
   <div id="approvedPanel" hidden>
+   <div class="heading"><h2>♡ Семейная страница</h2><small>твой вклад в семейную карму</small></div>
    <div class="live-grid">
     <div class="live-card"><h3>♡ Семейный рейтинг</h3><div id="liveLeaderboard"></div></div>
     <div class="live-card"><h3>Задания</h3><div id="liveTasks"></div></div>
+    <div class="live-card"><h3>🎁 Подарки сезона</h3><div id="liveGifts">Загружаем подарки…</div></div>
+    <div class="live-card"><h3>📜 Моя история баллов</h3><div id="liveHistory">Загружаем историю…</div></div>
    </div>
   </div>
   <div id="adminPanel" class="live-card" hidden>
@@ -177,7 +180,7 @@ body>.wrap{display:none!important}
   $('pendingNotice').hidden=p.status!=='pending';
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
   $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
-  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks()}
+  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData()}
   if(p.role==='admin'&&p.status==='approved')await loadQueues();
  }
  async function loadFamily(){
@@ -190,6 +193,20 @@ body>.wrap{display:none!important}
   const sorted=(members||[]).map(m=>({...m,score:scores[m.id]||0})).sort((a,b)=>b.score-a.score);
   $('liveLeaderboard').innerHTML=sorted.map((m,i)=>'<div class="live-row" style="padding:7px 0;border-bottom:1px dashed #d5c7b2"><span style="font:18px Patrick Hand;color:#a66b83">'+(i+1)+'.</span><span style="font-size:25px">'+(hamsters[m.avatar_id]||'🐹')+'</span><b>'+safe(m.display_name)+'</b><strong style="margin-left:auto">'+m.score+' ♡</strong></div>').join('')||'Пока никого нет.';
   $('scoreMember').innerHTML=sorted.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
+ }
+ async function loadPersonalData(){
+  const [{data:events,error:e1},{data:gifts,error:e2}]=await Promise.all([
+   sb.from('score_events').select('points,reason,created_at').eq('member_id',profile.id).order('created_at',{ascending:false}).limit(12),
+   sb.from('gifts').select('title,description,points_required').eq('active',true).order('points_required')
+  ]);
+  if(e1)$('liveHistory').textContent=e1.message;
+  else $('liveHistory').innerHTML=(events||[]).map(x=>'<div class="live-row" style="padding:6px 0;border-bottom:1px dashed #d5c7b2"><span>'+new Date(x.created_at).toLocaleDateString('ru-RU')+'</span><b>'+safe(x.reason)+'</b><strong style="margin-left:auto;color:'+(x.points<0?'#a24e55':'#5f8b65')+'">'+(x.points>0?'+':'')+x.points+'</strong></div>').join('')||'Пока начислений нет — самое время выполнить первое задание!';
+  if(e2)$('liveGifts').textContent=e2.message;
+  else {
+   const {data:allEvents}=await sb.from('score_events').select('points').eq('member_id',profile.id);
+   const total=(allEvents||[]).reduce((sum,x)=>sum+x.points,0);
+   $('liveGifts').innerHTML=(gifts||[]).map(g=>{const left=Math.max(0,g.points_required-total),pct=g.points_required?Math.min(100,Math.round(total/g.points_required*100)):100;return '<div class="live-card"><b>'+safe(g.title)+'</b><p>'+safe(g.description)+'</p><div class="live-row"><strong>'+total+' / '+g.points_required+' ♡</strong><span style="margin-left:auto">'+(left?'ещё '+left:'доступен!')+'</span></div><div style="height:8px;background:#e4d8c8;margin-top:8px;border-radius:8px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:#c78ba0"></div></div></div>'}).join('')||'Подарки скоро появятся.';
+  }
  }
  async function loadTasks(){
   const {data,error}=await sb.from('tasks').select('*').eq('active',true).order('created_at');
