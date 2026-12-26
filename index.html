@@ -178,7 +178,7 @@ body>.wrap{display:none!important}
  const hamsters=Array.from({length:29},(_,i)=>hamsterSvg(i));
  const avatarHtml=(id,size=34)=>'<img alt="Хомячок" src="'+hamsters[Number(id)||0]+'" style="width:'+size+'px;height:'+size+'px;object-fit:contain;vertical-align:middle;border-radius:50%;background:#fffaf4;border:1px solid #e8d7c7;padding:2px">';
 
- $('liveAvatarGrid').innerHTML=hamsters.map((h,i)=>'<button type="button" data-i="'+i+'" class="'+(i===0?'sel':'')+'"><span>'+h+'</span><small style="display:block;font:10px Patrick Hand;color:#8d7770">№ '+(i+1)+'</small></button>').join('');
+ $('liveAvatarGrid').innerHTML=hamsters.map((h,i)=>'<button type="button" data-i="'+i+'" class="'+(i===0?'sel':'')+'"><span>'+avatarHtml(i,58)+'</span><small style="display:block;font:10px Patrick Hand;color:#8d7770">№ '+(i+1)+'</small></button>').join('');
  $('liveAvatarGrid').addEventListener('click',e=>{let b=e.target.closest('button[data-i]');if(!b)return;chosen=+b.dataset.i;document.querySelectorAll('#liveAvatarGrid button').forEach(x=>x.classList.toggle('sel',x===b))});
  const msg=t=>$('authMessage').textContent=t;
  const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
