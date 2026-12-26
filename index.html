@@ -108,7 +108,7 @@ body>.wrap{display:none!important}
 #liveApp .live-status{line-height:1.4}
 #liveApp #profileEditCard{background:#fff8eb;border:1px dashed #c99aaa;padding:14px;margin:12px 0}
 #liveApp #profileEditGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:10px 0}
-#liveApp #profileEditGrid button{border:1px solid #ddcdbb;background:#f6eadf;border-radius:4px;padding:7px 3px;font-size:26px}
+#liveApp #profileEditGrid button{border:1px solid #ddcdbb;background:#f6eadf;border-radius:8px;padding:7px 3px;font-size:13px;min-height:84px}#liveApp .hamster-choice img,#liveApp #profileEditGrid img{display:block;margin:0 auto 4px;max-width:100%}#liveApp #liveAvatarGrid img{width:58px;height:58px;object-fit:contain}
 #liveApp #profileEditGrid button.sel{border:2px solid #ae7187;background:#f3d9e0}
 #liveApp #profileEditGrid small{display:block;font:10px 'Patrick Hand',cursive}
 @media(max-width:600px){#liveApp #profileEditGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -169,7 +169,15 @@ body>.wrap{display:none!important}
  const sb=window.supabase.createClient(SB_URL,SB_KEY);
  const $=id=>document.getElementById(id);
  let chosen=0,profile=null,session=null,chosenProfileAvatar=0;
- const hamsters=['🐹🎈','🐹🎀','🐹⭐','🐹🍭','🐹🎂','🐹💗','🐹🕶️','🐹✨','🐹🌈','🐹🧢','🐹🥺','🐹😎','🐹🧁','🐹🌸','🐹💤','🐹💧','🐹💕','🐹🤍','🐹🎉','🐹🧢','🐹🍓','🐹🪄','🐹👑','🐹🎁','🐹🥳','🐹😳','🐹😤','🐹🤓','🐹💐'];
+ const hamsterSvg=(i)=>{
+  const hats=['<path d="M47 35 L58 7 L72 35Z" fill="#f3a5bb" stroke="#222" stroke-width="2"/><path d="M52 25h15" stroke="#f4d36a" stroke-width="6"/>','<path d="M48 22q10-18 20 0q-10 9-20 0" fill="#d78da7" stroke="#222" stroke-width="2"/>','<path d="M45 32q13-20 27 0" fill="none" stroke="#e8bd54" stroke-width="6"/>','<circle cx="60" cy="14" r="8" fill="#f0c85c" stroke="#222" stroke-width="2"/>'];
+  const extras=['<path d="M38 52q22 17 44 0" fill="none" stroke="#d88ca5" stroke-width="3"/>','<path d="M38 50h44" stroke="#e9b9c9" stroke-width="5"/>','<rect x="34" y="39" width="20" height="13" rx="3" fill="none" stroke="#222" stroke-width="3"/><rect x="66" y="39" width="20" height="13" rx="3" fill="none" stroke="#222" stroke-width="3"/><path d="M54 45h12" stroke="#222" stroke-width="3"/>','<path d="M25 29l8-6 7 6M80 29l8-6 7 6" fill="none" stroke="#e5a0b7" stroke-width="3"/>'];
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><path d="M13 105Q8 74 25 43Q38 17 60 17Q84 17 97 44Q113 75 107 105Q84 116 60 116Q34 116 13 105Z" fill="#fffdf8" stroke="#252222" stroke-width="3" stroke-linejoin="round"/>'+hats[i%4]+'<ellipse cx="39" cy="54" rx="7" ry="10" fill="#171515"/><ellipse cx="81" cy="54" rx="7" ry="10" fill="#171515"/><circle cx="41" cy="51" r="2" fill="white"/><circle cx="83" cy="51" r="2" fill="white"/><path d="M52 70q8-10 16 0q-8 9-16 0" fill="#ef9db7" stroke="#222" stroke-width="2"/><path d="M60 79q-4 9-12 5M60 79q4 9 12 5" fill="none" stroke="#222" stroke-width="2.5" stroke-linecap="round"/><path d="M34 75q-8 4-11-2M86 75q8 4 11-2" fill="none" stroke="#e9a6b8" stroke-width="3" stroke-linecap="round"/>'+extras[i%4]+'</svg>';
+  return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg);
+ };
+ const hamsters=Array.from({length:29},(_,i)=>hamsterSvg(i));
+ const avatarHtml=(id,size=34)=>'<img alt="Хомячок" src="'+hamsters[Number(id)||0]+'" style="width:'+size+'px;height:'+size+'px;object-fit:contain;vertical-align:middle;border-radius:50%;background:#fffaf4;border:1px solid #e8d7c7;padding:2px">';
+
  $('liveAvatarGrid').innerHTML=hamsters.map((h,i)=>'<button type="button" data-i="'+i+'" class="'+(i===0?'sel':'')+'"><span>'+h+'</span><small style="display:block;font:10px Patrick Hand;color:#8d7770">№ '+(i+1)+'</small></button>').join('');
  $('liveAvatarGrid').addEventListener('click',e=>{let b=e.target.closest('button[data-i]');if(!b)return;chosen=+b.dataset.i;document.querySelectorAll('#liveAvatarGrid button').forEach(x=>x.classList.toggle('sel',x===b))});
  const msg=t=>$('authMessage').textContent=t;
@@ -244,7 +252,7 @@ body>.wrap{display:none!important}
   $('profileQueue').querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>reviewProfile(b.dataset.reject,'rejected'));
 
   const {data:changes}=await sb.from('profile_change_requests').select('id,member_id,requested_name,requested_avatar_id,created_at,profiles(display_name)').eq('status','pending').order('created_at');
-  $('profileChangeQueue').innerHTML=(changes||[]).map(c=>'<div class="live-card"><b>'+safe(c.profiles?.display_name||'Участник')+'</b> хочет изменить профиль на <strong>'+safe(c.requested_name)+'</strong> · '+(hamsters[c.requested_avatar_id]||'🐹')+' <button class="live-btn good" data-pchange-approve="'+c.id+'">Одобрить</button> <button class="live-btn" data-pchange-reject="'+c.id+'">Отклонить</button></div>').join('')||'Нет заявок на изменение профиля.';
+  $('profileChangeQueue').innerHTML=(changes||[]).map(c=>'<div class="live-card"><b>'+safe(c.profiles?.display_name||'Участник')+'</b> хочет изменить профиль на <strong>'+safe(c.requested_name)+'</strong> · '+avatarHtml(c.requested_avatar_id,38)+' <button class="live-btn good" data-pchange-approve="'+c.id+'">Одобрить</button> <button class="live-btn" data-pchange-reject="'+c.id+'">Отклонить</button></div>').join('')||'Нет заявок на изменение профиля.';
   $('profileChangeQueue').querySelectorAll('[data-pchange-approve]').forEach(b=>b.onclick=()=>reviewProfileChange(b.dataset.pchangeApprove,true));
   $('profileChangeQueue').querySelectorAll('[data-pchange-reject]').forEach(b=>b.onclick=()=>reviewProfileChange(b.dataset.pchangeReject,false));
   const {data:subs}=await sb.from('submissions').select('id,note,created_at,profiles(display_name),tasks(title,points)').eq('status','pending').order('created_at');
@@ -255,7 +263,7 @@ body>.wrap{display:none!important}
 
  function renderProfileAvatarPicker(){
   const el=$('profileEditGrid');if(!el)return;
-  el.innerHTML=hamsters.map((h,i)=>'<button type="button" data-profile-avatar="'+i+'" class="'+(i===chosenProfileAvatar?'sel':'')+'">'+h+'<small>№ '+(i+1)+'</small></button>').join('');
+  el.innerHTML=hamsters.map((h,i)=>'<button type="button" data-profile-avatar="'+i+'" class="'+(i===chosenProfileAvatar?'sel':'')+'">'+avatarHtml(i,58)+'<small>№ '+(i+1)+'</small></button>').join('');
  }
  $('profileEditGrid').addEventListener('click',e=>{const b=e.target.closest('[data-profile-avatar]');if(!b)return;chosenProfileAvatar=Number(b.dataset.profileAvatar);renderProfileAvatarPicker()});
  $('editProfileBtn').onclick=()=>{$('profileEditForm').hidden=!$('profileEditForm').hidden};
