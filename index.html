@@ -117,6 +117,20 @@ body>.wrap{display:none!important}
 #liveApp .live-btn:active{transform:translate(2px,3px);box-shadow:none}
 @media(max-width:600px){#liveApp{margin:12px;padding:15px}#liveApp .live-grid{grid-template-columns:1fr}#liveApp #liveAvatarGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
+#notificationBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+#notificationToggle{position:relative}
+#notificationCount{display:inline-flex;min-width:20px;height:20px;align-items:center;justify-content:center;padding:0 5px;border-radius:20px;background:#b77e92;color:#fff;font-size:11px}
+#notificationPanel{margin:8px 0 14px;background:#fff8eb;border:1px dashed #c99aaa;padding:12px}
+#notificationList{display:grid;gap:8px}
+.fk-notice{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;background:#f8eee2;border:1px solid #e1d3c1;padding:10px}
+.fk-notice.unread{border-left:4px solid #b77e92;background:#fff8eb}
+.fk-notice strong{display:block;font-size:13px}
+.fk-notice p{margin:3px 0;font-size:12px;color:#6f625b;white-space:pre-wrap}
+.fk-notice small{font-size:10px;color:#907d72}
+.fk-notice button{border:1px solid #cdbda8;background:#e8d9c8;padding:6px 8px;border-radius:3px;font-size:11px;font-weight:800}
+#notificationToast{display:none;margin:8px 0;padding:9px 12px;background:#f4d98d;border:1px solid #c9a95e;font-size:12px}
+#notificationToast.show{display:block}
+@media(max-width:500px){.fk-notice{grid-template-columns:1fr}.fk-notice button{justify-self:start}}
 </style>
 <section id="liveApp">
  <div class="heading"><h2>🐹 Добро пожаловать в семейный клуб</h2><small>общий альбом добрых дел</small></div><p style="font:17px Patrick Hand,cursive;color:#806c69;margin:-6px 0 16px">Здесь копят карму, помогают друг другу и выбирают заслуженные подарки.</p>
@@ -132,6 +146,12 @@ body>.wrap{display:none!important}
  </div>
  <div id="memberPanel" hidden>
   <div class="live-row"><b id="memberGreeting"></b><span id="memberState" class="live-status"></span><button class="live-btn alt" id="logoutBtn">Выйти</button></div>
+  <div id="notificationBar"><button class="live-btn alt" id="notificationToggle" type="button">🔔 Уведомления <span id="notificationCount">0</span></button><span id="notificationHint" class="live-status">Твои семейные новости</span></div>
+  <div id="notificationToast" role="status" aria-live="polite"></div>
+  <div id="notificationPanel" class="live-card" hidden>
+   <div class="live-row" style="align-items:center;justify-content:space-between"><b>📬 Центр уведомлений</b><button class="live-btn alt" id="markAllNotificationsRead" type="button">Прочитать всё</button></div>
+   <div id="notificationList">Загружаем уведомления…</div>
+  </div>
   <div id="profileEditCard" hidden>
    <div class="live-row"><b>✎ Мой профиль</b><button class="live-btn alt" id="editProfileBtn">Изменить имя и аватар</button></div>
    <div id="profileEditForm" hidden>
@@ -197,7 +217,7 @@ body>.wrap{display:none!important}
  const SB_URL="https://wihpzlegmxpkpetblvbs.supabase.co", SB_KEY="sb_publishable_IcJMB34syvpuw_PhGQptUg_FHUT-ot3";
  const sb=window.supabase.createClient(SB_URL,SB_KEY);
  const $=id=>document.getElementById(id);
- let chosen=0,profile=null,session=null,chosenProfileAvatar=0;
+ let chosen=0,profile=null,session=null,chosenProfileAvatar=0,notificationChannel=null,notificationToastTimer=null;
  const hamsterSvg=(i)=>{
   const hats=['<path d="M47 35 L58 7 L72 35Z" fill="#f3a5bb" stroke="#222" stroke-width="2"/><path d="M52 25h15" stroke="#f4d36a" stroke-width="6"/>','<path d="M48 22q10-18 20 0q-10 9-20 0" fill="#d78da7" stroke="#222" stroke-width="2"/>','<path d="M45 32q13-20 27 0" fill="none" stroke="#e8bd54" stroke-width="6"/>','<circle cx="60" cy="14" r="8" fill="#f0c85c" stroke="#222" stroke-width="2"/>'];
   const extras=['<path d="M38 78q22 14 44 0" fill="none" stroke="#d88ca5" stroke-width="3"/>','<circle cx="27" cy="73" r="4" fill="#ef9db7"/><circle cx="93" cy="73" r="4" fill="#ef9db7"/>','<path d="M25 29l8-6 7 6M80 29l8-6 7 6" fill="none" stroke="#e5a0b7" stroke-width="3"/>','<path d="M46 91q14 8 28 0" fill="none" stroke="#e5a0b7" stroke-width="4" stroke-linecap="round"/>'];
@@ -241,7 +261,7 @@ body>.wrap{display:none!important}
  async function refresh(){
   const {data:{session:s}}=await sb.auth.getSession();session=s;
   $('authPanel').hidden=!!s;$('memberPanel').hidden=!s;
-  if(!s)return;
+  if(!s){if(notificationChannel){sb.removeChannel(notificationChannel);notificationChannel=null;}return;}
   const {data:p,error}=await sb.from('profiles').select('*').eq('id',s.user.id).maybeSingle();
   if(error){$('memberGreeting').textContent='Ошибка профиля';$('memberState').textContent=error.message;return}
   profile=p;if(!p){$('memberGreeting').textContent=s.user.email;return}
@@ -255,7 +275,8 @@ body>.wrap{display:none!important}
   $('pendingNotice').hidden=p.status!=='pending';
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
   $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
-  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData();await loadScoreAudit()}
+  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData();await loadScoreAudit();await loadNotifications();setupNotificationRealtime()}
+  else {$('notificationBar').hidden=true;$('notificationPanel').hidden=true;}
   if(p.role==='admin'&&p.status==='approved'){await loadQueues()}
  }
  async function loadFamily(){
@@ -297,6 +318,8 @@ body>.wrap{display:none!important}
  $('auditTypeFilter').addEventListener('change',loadScoreAudit);
  $('auditRefreshBtn').addEventListener('click',loadScoreAudit);
  $('submissionRefreshBtn').addEventListener('click',loadQueues);
+ $('notificationToggle').addEventListener('click',async()=>{const panel=$('notificationPanel');panel.hidden=!panel.hidden;if(!panel.hidden)await loadNotifications()});
+ $('markAllNotificationsRead').addEventListener('click',markAllNotificationsRead);
  async function loadPersonalData(){
   const {data:wishlist,error:wishlistError}=await sb.from('wishlists').select('wishes,updated_at').eq('member_id',profile.id).maybeSingle();
   $('wishlistText').value=wishlist?.wishes||'';
@@ -313,6 +336,44 @@ body>.wrap{display:none!important}
    const total=(allEvents||[]).reduce((sum,x)=>sum+x.points,0);
    $('liveGifts').innerHTML=(gifts||[]).map(g=>{const left=Math.max(0,g.points_required-total),pct=g.points_required?Math.min(100,Math.round(total/g.points_required*100)):100;return '<div class="live-card"><b>'+safe(g.title)+'</b><p>'+safe(g.description)+'</p><div class="live-row"><strong>'+total+' / '+g.points_required+' ♡</strong><span style="margin-left:auto">'+(left?'ещё '+left:'доступен!')+'</span></div><div style="height:8px;background:#e4d8c8;margin-top:8px;border-radius:8px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:#c78ba0"></div></div></div>'}).join('')||'Подарки скоро появятся.';
   }
+ }
+ function showNotificationToast(message){
+  const el=$('notificationToast');if(!el)return;
+  el.textContent=message;el.classList.add('show');
+  clearTimeout(notificationToastTimer);
+  notificationToastTimer=setTimeout(()=>el.classList.remove('show'),4200);
+ }
+ async function loadNotifications(){
+  if(!profile||profile.status!=='approved'){ $('notificationBar').hidden=true;return; }
+  $('notificationBar').hidden=false;
+  const {data,error}=await sb.from('notifications').select('id,type,title,body,data,created_at,read_at').eq('recipient_id',profile.id).order('created_at',{ascending:false}).limit(60);
+  if(error){$('notificationList').textContent='Не удалось загрузить уведомления: '+error.message;$('notificationHint').textContent='Проверь подключение';return;}
+  const rows=data||[],unread=rows.filter(n=>!n.read_at).length;
+  $('notificationCount').textContent=unread>99?'99+':String(unread);
+  $('notificationHint').textContent=unread?unread+' непрочитанных':'Всё просмотрено ♡';
+  $('markAllNotificationsRead').disabled=unread===0;
+  $('notificationList').innerHTML=rows.map(n=>'<article class="fk-notice '+(!n.read_at?'unread':'')+'"><div><strong>'+safe(n.title)+'</strong><p>'+safe(n.body)+'</p><small>'+new Date(n.created_at).toLocaleString('ru-RU')+'</small></div>'+(!n.read_at?'<button type="button" data-notice-read="'+n.id+'">Прочитано</button>':'<small>✓ Прочитано</small>')+'</article>').join('')||'<p class="live-status">Пока тихо. Как только в семье что-то произойдёт, новости появятся здесь ♡</p>';
+  $('notificationList').querySelectorAll('[data-notice-read]').forEach(button=>button.onclick=async()=>{
+    button.disabled=true;
+    const {error:readError}=await sb.from('notifications').update({read_at:new Date().toISOString()}).eq('id',button.dataset.noticeRead).eq('recipient_id',profile.id);
+    if(readError){button.disabled=false;showNotificationToast('Не удалось отметить уведомление: '+readError.message);return;}
+    await loadNotifications();
+  });
+ }
+ function setupNotificationRealtime(){
+  if(!profile||profile.status!=='approved')return;
+  if(notificationChannel){sb.removeChannel(notificationChannel);notificationChannel=null;}
+  notificationChannel=sb.channel('family-notifications-'+profile.id)
+   .on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:'recipient_id=eq.'+profile.id},payload=>{
+     loadNotifications();
+     showNotificationToast((payload.new?.title||'Новое уведомление')+' '+(payload.new?.body||''));
+   }).subscribe();
+ }
+ async function markAllNotificationsRead(){
+  if(!profile)return;
+  const {error}=await sb.from('notifications').update({read_at:new Date().toISOString()}).eq('recipient_id',profile.id).is('read_at',null);
+  if(error){showNotificationToast('Не удалось отметить уведомления: '+error.message);return;}
+  await loadNotifications();
  }
  async function loadTasks(){
   const {data,error}=await sb.from('tasks').select('*').eq('active',true).order('created_at');
