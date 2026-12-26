@@ -163,3 +163,21 @@ on conflict do nothing;
 
 -- После регистрации своего аккаунта назначьте его администратором:
 -- update public.profiles set role='admin', status='approved' where id='ВАШ_AUTH_USER_UUID';
+
+
+-- Private gift wishlists: visible only to the author and the administrator.
+create table if not exists public.wishlists (
+  member_id uuid primary key references public.profiles(id) on delete cascade,
+  wishes text not null default '' check (char_length(wishes) <= 1200),
+  updated_at timestamptz not null default now()
+);
+alter table public.wishlists enable row level security;
+revoke all on public.wishlists from anon, authenticated;
+grant select, insert, update on public.wishlists to authenticated;
+create policy "members and admin read wishlists" on public.wishlists
+for select to authenticated using (member_id=auth.uid() or public.is_admin());
+create policy "approved members create own wishlist" on public.wishlists
+for insert to authenticated with check (member_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.status='approved'));
+create policy "approved members update own wishlist" on public.wishlists
+for update to authenticated using (member_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.status='approved'))
+with check (member_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.status='approved'));
