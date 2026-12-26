@@ -124,9 +124,11 @@ body>.wrap{display:none!important}
   <p><b>Войти в семейный клуб или подать заявку</b></p>
   <div class="live-row"><input id="authName" maxlength="24" placeholder="Имя для профиля (при регистрации)"></div>
   <div id="liveAvatarGrid"></div>
-  <div class="live-row"><input id="authEmail" type="email" placeholder="Электронная почта"><input id="authPassword" type="password" placeholder="Пароль (от 8 символов)"></div>
-  <div class="live-row" style="margin-top:9px"><button class="live-btn" id="signupBtn">Создать аккаунт</button><button class="live-btn alt" id="loginBtn">Войти</button></div>
-  <p class="live-status" id="authMessage">После регистрации заявка будет ждать одобрения администратора.</p>
+  <div class="live-row"><input id="authLogin" maxlength="20" autocomplete="username" placeholder="Придумай логин (латиница, 3–20 знаков)"><input id="authPin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="PIN из 6 цифр"></div>
+  <div class="live-row" style="margin-top:9px"><button class="live-btn" id="signupBtn">Создать аккаунт без почты</button><button class="live-btn alt" id="loginBtn">Войти по логину</button></div>
+  <p class="live-status">Запомни свой логин и PIN. После регистрации администратор одобрит заявку. Если PIN забудется, его можно будет сбросить через администратора.</p>
+  <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:800">Вход для старых аккаунтов по почте</summary><div class="live-row" style="margin-top:9px"><input id="authEmail" type="email" autocomplete="email" placeholder="Электронная почта"><input id="authPassword" type="password" autocomplete="current-password" placeholder="Пароль"></div><button class="live-btn alt" id="legacyLoginBtn" style="margin-top:8px">Войти по почте</button></details>
+  <p class="live-status" id="authMessage">Почта не нужна: придумай логин и PIN из 6 цифр.</p>
  </div>
  <div id="memberPanel" hidden>
   <div class="live-row"><b id="memberGreeting"></b><span id="memberState" class="live-status"></span><button class="live-btn alt" id="logoutBtn">Выйти</button></div>
@@ -209,14 +211,29 @@ body>.wrap{display:none!important}
  const msg=t=>$('authMessage').textContent=t;
  const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  async function signUp(){
-  let email=$('authEmail').value.trim(),password=$('authPassword').value,name=$('authName').value.trim();
+  const login_name=$('authLogin').value.trim().toLowerCase(),pin=$('authPin').value,name=$('authName').value.trim();
   if(name.length<2)return msg('Укажи имя длиной от 2 символов.');
-  if(password.length<8)return msg('Пароль должен содержать минимум 8 символов.');
-  const {error}=await sb.auth.signUp({email,password,options:{data:{display_name:name,avatar_id:chosen}}});
-  if(error)return msg(error.message);
-  msg('Аккаунт создан. Проверь почту, если подтверждение email включено. Заявка ожидает одобрения администратора.');
+  if(!/^[a-z0-9_-]{3,20}$/.test(login_name))return msg('Логин: 3–20 символов, латинские буквы, цифры, _ или -.');
+  if(!/^\\d{6}$/.test(pin))return msg('PIN должен состоять ровно из 6 цифр.');
+  $('signupBtn').disabled=true;msg('Создаём аккаунт…');
+  const {data,error}=await sb.functions.invoke('family-auth',{body:{action:'register',login_name,pin,display_name:name,avatar_id:chosen}});
+  $('signupBtn').disabled=false;
+  if(error||!data?.session)return msg(data?.error||error?.message||'Не удалось создать аккаунт.');
+  const {error:sessionError}=await sb.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
+  if(sessionError)return msg(sessionError.message);
+  msg('Аккаунт создан! Заявка отправлена администратору на одобрение ♡');
  }
  async function signIn(){
+  const login_name=$('authLogin').value.trim().toLowerCase(),pin=$('authPin').value;
+  if(!login_name||!pin)return msg('Введи логин и PIN.');
+  $('loginBtn').disabled=true;msg('Входим…');
+  const {data,error}=await sb.functions.invoke('family-auth',{body:{action:'login',login_name,pin}});
+  $('loginBtn').disabled=false;
+  if(error||!data?.session)return msg(data?.error||error?.message||'Не удалось войти.');
+  const {error:sessionError}=await sb.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
+  if(sessionError)return msg(sessionError.message);
+ }
+ async function legacySignIn(){
   const {error}=await sb.auth.signInWithPassword({email:$('authEmail').value.trim(),password:$('authPassword').value});
   if(error)return msg(error.message);
  }
@@ -383,7 +400,7 @@ body>.wrap{display:none!important}
   if(error){$('wishlistStatus').textContent='Не удалось сохранить: '+error.message;return}
   $('wishlistStatus').textContent='Пожелания сохранены ♡';
  };
- $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
+ $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('legacyLoginBtn').onclick=legacySignIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
  $('sendProfileChangeBtn').disabled=false;
  $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,points=Number($('scoreDelta').value),reason=$('scoreReason').value.trim();if(!member||!points||!reason)return alert('Укажи участника, баллы и причину.');const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});if(error)alert(error.message);else{$('scoreDelta').value='';$('scoreReason').value='';await loadFamily();await loadScoreAudit()}};
  $('taskAddBtn').onclick=async()=>{const title=$('taskTitle').value.trim(),points=Number($('taskPoints').value),description=$('taskDesc').value.trim();if(!title||points<1||points>100)return alert('Проверь название и количество баллов (1–100).');const {error}=await sb.from('tasks').insert({title,description,points});if(error)alert(error.message);else{$('taskTitle').value='';$('taskDesc').value='';$('taskPoints').value='';await loadTasks()}};
