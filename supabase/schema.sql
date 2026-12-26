@@ -181,3 +181,52 @@ for insert to authenticated with check (member_id=auth.uid() and exists(select 1
 create policy "approved members update own wishlist" on public.wishlists
 for update to authenticated using (member_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.status='approved'))
 with check (member_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.status='approved'));
+
+
+-- RLS query-planning improvements: cache auth helpers once per statement.
+drop policy if exists "approved members read gifts" on public.gifts;
+create policy "approved members read gifts" on public.gifts
+for select to authenticated
+using ((active and exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.status='approved')) or (select public.is_admin()));
+
+drop policy if exists "members can update own pending profile" on public.profiles;
+create policy "members can update own pending profile" on public.profiles
+for update to authenticated
+using (id=(select auth.uid()) and status='pending' and role='member')
+with check (id=(select auth.uid()) and status='pending' and role='member');
+
+drop policy if exists "profiles visible to family" on public.profiles;
+create policy "profiles visible to family" on public.profiles
+for select to authenticated
+using (status='approved' or id=(select auth.uid()) or (select public.is_admin()));
+
+drop policy if exists "admins write score events" on public.score_events;
+create policy "admins write score events" on public.score_events
+for insert to authenticated
+with check ((select public.is_admin()) and created_by=(select auth.uid()));
+
+drop policy if exists "approved members read score ledger" on public.score_events;
+create policy "approved members read score ledger" on public.score_events
+for select to authenticated
+using (exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.status='approved') or (select public.is_admin()));
+
+drop policy if exists "approved members create submissions" on public.submissions;
+create policy "approved members create submissions" on public.submissions
+for insert to authenticated
+with check (member_id=(select auth.uid()) and status='pending' and exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.status='approved'));
+
+drop policy if exists "members read own submissions" on public.submissions;
+create policy "members read own submissions" on public.submissions
+for select to authenticated
+using (member_id=(select auth.uid()) or (select public.is_admin()));
+
+drop policy if exists "approved members read active tasks" on public.tasks;
+create policy "approved members read active tasks" on public.tasks
+for select to authenticated
+using ((active and exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.status='approved')) or (select public.is_admin()));
+
+create index if not exists profile_change_requests_reviewed_by_idx on public.profile_change_requests(reviewed_by);
+create index if not exists profiles_reviewed_by_idx on public.profiles(reviewed_by);
+create index if not exists score_events_created_by_idx on public.score_events(created_by);
+create index if not exists submissions_reviewed_by_idx on public.submissions(reviewed_by);
+create index if not exists submissions_task_id_idx on public.submissions(task_id);
