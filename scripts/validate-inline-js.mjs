@@ -4,7 +4,7 @@ import { strict as assert } from "node:assert";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 assert.ok(html.length > 10000, "index.html looks unexpectedly small");
 
-const ids = [...html.matchAll(/\\bid=["']([^"']+)["']/g)].map((match) => match[1]);
+const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map((match) => match[1]);
 const duplicates = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
 assert.deepEqual(duplicates, [], `Duplicate HTML IDs: ${duplicates.join(", ")}`);
 
@@ -23,8 +23,8 @@ const requiredIds = [
 const missingIds = requiredIds.filter((id) => !ids.includes(id));
 assert.deepEqual(missingIds, [], `Missing critical UI IDs: ${missingIds.join(", ")}`);
 
-const inlineScripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
-  .filter((match) => !/\\bsrc\\s*=/i.test(match[1]))
+const inlineScripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  .filter((match) => !/\bsrc\s*=/i.test(match[1]))
   .map((match) => match[2])
   .filter((source) => source.trim().length > 0);
 assert.ok(inlineScripts.length >= 2, "Expected both inline application scripts");
