@@ -655,28 +655,13 @@ body>.wrap{display:none!important}
  async function createFamilyBackup(){
   const button=$('createBackupBtn'),status=$('backupStatus'),link=$('backupDownloadLink');
   if(!profile||profile.role!=='admin'||profile.status!=='approved'){status.textContent='Резервная копия доступна только одобренному администратору.';return;}
-  button.disabled=true;link.hidden=true;status.textContent='Готовим резервную копию…';
-  const tables=[
-   {name:'profiles',order:'id',columns:'id,display_name,avatar_id,role,status,created_at,reviewed_at,reviewed_by'},
-   {name:'tasks',order:'id',columns:'*'},
-   {name:'submissions',order:'id',columns:'*'},
-   {name:'score_events',order:'id',columns:'*'},
-   {name:'monthly_periods',order:'id',columns:'*'},
-   {name:'monthly_results',order:'id',columns:'*'},
-   {name:'notifications',order:'id',columns:'*'},
-   {name:'profile_change_requests',order:'id',columns:'*'},
-   {name:'gifts',order:'id',columns:'*'},
-   {name:'wishlists',order:'member_id',columns:'*'}
-  ];
-  const backup={format:'family-karma-backup',version:1,created_at:new Date().toISOString(),project:'FAMILY KARMA',privacy_note:'Не содержит паролей, PIN-кодов, auth-секретов или push subscription keys.',tables:{}};
-  const counts={};
+  button.disabled=true;link.hidden=true;status.textContent='Формируем полную резервную копию на защищённой стороне…';
   try{
-   for(let i=0;i<tables.length;i++){
-    const table=tables[i];status.textContent='Экспортируем '+table.name+' ('+(i+1)+'/'+tables.length+')…';
-    const {data,error}=await fetchAllRows(()=>sb.from(table.name).select(table.columns).order(table.order,{ascending:true}));
-    if(error)throw new Error(table.name+': '+error.message);
-    backup.tables[table.name]=data||[];counts[table.name]=(data||[]).length;
-   }
+   const {data,error}=await sb.functions.invoke('family-backup',{body:{}});
+   if(error||data?.error)throw new Error(data?.error||error?.message||'Не удалось получить архив.');
+   const backup=data?.backup;
+   if(!backup||backup.format!=='family-karma-backup'||!backup.tables)throw new Error('Сервер вернул неполный архив.');
+   const counts=backup.row_counts||Object.fromEntries(Object.entries(backup.tables).map(([k,v])=>[k,(v||[]).length]));
    const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'});
    const url=URL.createObjectURL(blob),stamp=new Date().toISOString().replace(/[:.]/g,'-');
    link.href=url;link.download='family-karma-backup-'+stamp+'.json';link.hidden=false;
