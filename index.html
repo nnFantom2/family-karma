@@ -147,6 +147,12 @@ body>.wrap{display:none!important}
     <div class="live-card"><h3>♡ Семейный рейтинг</h3><div id="liveLeaderboard"></div></div>
     <div class="live-card"><h3>Задания</h3><div id="liveTasks"></div></div>
     <div class="live-card"><h3>🎁 Подарки сезона</h3><div id="liveGifts">Загружаем подарки…</div></div>
+    <div class="live-card" id="wishlistCard">
+     <h3>♡ Мой вишлист</h3>
+     <p class="live-status">Напиши, какой подарок тебе хотелось бы получить. Можно несколько идей — каждая с новой строки. Вишлист видишь только ты и администратор.</p>
+     <textarea id="wishlistText" maxlength="1200" rows="5" placeholder="Например:\n• Большой набор LEGO\n• Книга или манга\n• Поход в кино вместе" style="width:100%;resize:vertical;padding:12px;border:1px solid #d5c7b2;border-radius:10px;background:#fffdf8;color:#302a2b"></textarea>
+     <div class="live-row" style="align-items:center;margin-top:8px"><button class="live-btn good" id="saveWishlistBtn">Сохранить пожелания ♡</button><span id="wishlistStatus" class="live-status"></span></div>
+    </div>
     <div class="live-card"><h3>📜 Моя история баллов</h3><div id="liveHistory">Загружаем историю…</div></div>
    </div>
   </div>
@@ -155,6 +161,7 @@ body>.wrap{display:none!important}
    <h4>Заявки на вступление</h4><div id="profileQueue"></div>
    <h4>Изменения профиля</h4><div id="profileChangeQueue"></div>
    <h4>Проверка заданий</h4><div id="submissionQueue"></div>
+   <h4>♡ Вишлисты семьи</h4><div id="wishlistAdminQueue">Загружаем пожелания…</div>
    <h4>Начислить или снять баллы</h4>
    <div class="live-row"><select id="scoreMember"></select><input id="scoreDelta" type="number" placeholder="+ / −"><input id="scoreReason" placeholder="Причина начисления"></div>
    <button class="live-btn good" id="scoreBtn" style="margin-top:8px">Записать в историю</button>
@@ -226,6 +233,9 @@ body>.wrap{display:none!important}
   $('scoreMember').innerHTML=sorted.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
  }
  async function loadPersonalData(){
+  const {data:wishlist,error:wishlistError}=await sb.from('wishlists').select('wishes,updated_at').eq('member_id',profile.id).maybeSingle();
+  $('wishlistText').value=wishlist?.wishes||'';
+  $('wishlistStatus').textContent=wishlistError?'Не удалось загрузить вишлист.':wishlist?'Последнее сохранение: '+new Date(wishlist.updated_at).toLocaleString('ru-RU'):'';
   const [{data:events,error:e1},{data:gifts,error:e2}]=await Promise.all([
    sb.from('score_events').select('points,reason,created_at').eq('member_id',profile.id).order('created_at',{ascending:false}).limit(12),
    sb.from('gifts').select('title,description,points_required').eq('active',true).order('points_required')
@@ -255,6 +265,8 @@ body>.wrap{display:none!important}
   $('profileChangeQueue').innerHTML=(changes||[]).map(c=>'<div class="live-card"><b>'+safe(c.profiles?.display_name||'Участник')+'</b> хочет изменить профиль на <strong>'+safe(c.requested_name)+'</strong> · '+avatarHtml(c.requested_avatar_id,38)+' <button class="live-btn good" data-pchange-approve="'+c.id+'">Одобрить</button> <button class="live-btn" data-pchange-reject="'+c.id+'">Отклонить</button></div>').join('')||'Нет заявок на изменение профиля.';
   $('profileChangeQueue').querySelectorAll('[data-pchange-approve]').forEach(b=>b.onclick=()=>reviewProfileChange(b.dataset.pchangeApprove,true));
   $('profileChangeQueue').querySelectorAll('[data-pchange-reject]').forEach(b=>b.onclick=()=>reviewProfileChange(b.dataset.pchangeReject,false));
+  const {data:wishes,wishlistError}=await sb.from('wishlists').select('member_id,wishes,updated_at,profiles(display_name,avatar_id)').order('updated_at',{ascending:false});
+  $('wishlistAdminQueue').innerHTML=wishlistError?'<p>'+safe(wishlistError.message)+'</p>':(wishes||[]).map(w=>'<div class="live-card"><div class="live-row"><b>'+avatarHtml(w.profiles?.avatar_id,34)+' '+safe(w.profiles?.display_name||'Участник')+'</b><small>'+new Date(w.updated_at).toLocaleDateString('ru-RU')+'</small></div><p style="white-space:pre-wrap;margin:8px 0">'+safe(w.wishes||'Пока без пожеланий')+'</p></div>').join('')||'Пока никто не добавил пожелания.';
   const {data:subs}=await sb.from('submissions').select('id,note,created_at,profiles(display_name),tasks(title,points)').eq('status','pending').order('created_at');
   $('submissionQueue').innerHTML=(subs||[]).map(s=>'<div class="live-card"><b>'+safe(s.profiles?.display_name||'Участник')+'</b>: '+safe(s.tasks?.title||s.note)+' (+'+(s.tasks?.points||0)+') <button class="live-btn good" data-subapprove="'+s.id+'">Подтвердить</button> <button class="live-btn" data-subreject="'+s.id+'">Отклонить</button></div>').join('')||'Нет заявок на задания.';
   $('submissionQueue').querySelectorAll('[data-subapprove]').forEach(b=>b.onclick=()=>reviewSubmission(b.dataset.subapprove,true));
@@ -295,6 +307,15 @@ body>.wrap{display:none!important}
   if(error)return alert(error.message);
   await loadQueues();await loadFamily();
  }
+ $('saveWishlistBtn').onclick=async()=>{
+  const wishes=$('wishlistText').value.trim();
+  if(wishes.length>1200)return alert('Вишлист не должен превышать 1200 символов.');
+  $('saveWishlistBtn').disabled=true;
+  const {error}=await sb.from('wishlists').upsert({member_id:profile.id,wishes,updated_at:new Date().toISOString()},{onConflict:'member_id'});
+  $('saveWishlistBtn').disabled=false;
+  if(error){$('wishlistStatus').textContent='Не удалось сохранить: '+error.message;return}
+  $('wishlistStatus').textContent='Пожелания сохранены ♡';
+ };
  $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
  $('sendProfileChangeBtn').disabled=false;
  $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,points=Number($('scoreDelta').value),reason=$('scoreReason').value.trim();if(!member||!points||!reason)return alert('Укажи участника, баллы и причину.');const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});if(error)alert(error.message);else{$('scoreDelta').value='';$('scoreReason').value='';await loadFamily()}};
