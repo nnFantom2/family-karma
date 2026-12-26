@@ -173,6 +173,17 @@ body>.wrap{display:none!important}
    <h4>Начислить или снять баллы</h4>
    <div class="live-row"><select id="scoreMember"></select><input id="scoreDelta" type="number" placeholder="+ / −"><input id="scoreReason" placeholder="Причина начисления"></div>
    <button class="live-btn good" id="scoreBtn" style="margin-top:8px">Записать в историю</button>
+   <h4>📊 Общий аудит баллов</h4>
+   <div class="live-card">
+    <p class="live-status">Полная история начислений и списаний по всей семье: кто получил баллы, сколько, за что и кто подтвердил операцию.</p>
+    <div id="auditTotals" class="live-grid"><div>Загружаем сводку…</div></div>
+    <div class="live-row" style="margin:12px 0">
+     <select id="auditMemberFilter" aria-label="Фильтр по участнику"><option value="">Все участники</option></select>
+     <select id="auditTypeFilter" aria-label="Фильтр по операции"><option value="all">Все операции</option><option value="plus">Только начисления</option><option value="minus">Только списания</option></select>
+     <button class="live-btn alt" id="auditRefreshBtn" type="button">Обновить</button>
+    </div>
+    <div id="auditEntries">Загружаем журнал…</div>
+   </div>
    <h4>Создать задание</h4><div class="live-row"><input id="taskTitle" placeholder="Название задания"><input id="taskPoints" type="number" placeholder="Баллы"></div><input id="taskDesc" placeholder="Описание" style="width:100%;margin-top:8px"><button class="live-btn" id="taskAddBtn" style="margin-top:8px">Добавить задание</button>
    <p class="live-status">Все действия проверяются базой данных. История начислений не редактируется задним числом.</p>
   </div>
@@ -227,7 +238,7 @@ body>.wrap{display:none!important}
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
   $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
   if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadTasks();await loadPersonalData()}
-  if(p.role==='admin'&&p.status==='approved')await loadQueues();
+  if(p.role==='admin'&&p.status==='approved'){await loadQueues();await loadScoreAudit()}
  }
  async function loadFamily(){
   const [{data:members,error:e1},{data:events,error:e2}]=await Promise.all([
@@ -240,6 +251,33 @@ body>.wrap{display:none!important}
   $('liveLeaderboard').innerHTML=sorted.map((m,i)=>'<div class="live-row" style="padding:7px 0;border-bottom:1px dashed #d5c7b2"><span style="font:18px Patrick Hand;color:#a66b83">'+(i+1)+'.</span><span style="font-size:25px">'+avatarHtml(m.avatar_id,38)+'</span><b>'+safe(m.display_name)+'</b><strong style="margin-left:auto">'+m.score+' ♡</strong></div>').join('')||'Пока никого нет.';
   $('scoreMember').innerHTML=sorted.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
  }
+
+ async function loadScoreAudit(){
+  const [{data:events,error:eventError},{data:members,error:memberError}]=await Promise.all([
+   sb.from('score_events').select('id,member_id,points,reason,submission_id,created_by,created_at').order('created_at',{ascending:false}).limit(1000),
+   sb.from('profiles').select('id,display_name,avatar_id')
+  ]);
+  if(eventError||memberError){$('auditEntries').textContent='Не удалось загрузить аудит: '+(eventError||memberError).message;return}
+  const byId=Object.fromEntries((members||[]).map(m=>[m.id,m]));
+  const rows=events||[];
+  const totals={};rows.forEach(e=>{totals[e.member_id]=(totals[e.member_id]||0)+e.points});
+  const sortedMembers=(members||[]).filter(m=>Object.prototype.hasOwnProperty.call(totals,m.id)).sort((a,b)=>(totals[b.id]||0)-(totals[a.id]||0));
+  const selected=$('auditMemberFilter').value;
+  const type=$('auditTypeFilter').value;
+  const options='<option value="">Все участники</option>'+sortedMembers.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
+  if($('auditMemberFilter').innerHTML!==options)$('auditMemberFilter').innerHTML=options;
+  $('auditMemberFilter').value=selected;
+  const allNet=rows.reduce((s,e)=>s+e.points,0),positive=rows.filter(e=>e.points>0).reduce((s,e)=>s+e.points,0),negative=rows.filter(e=>e.points<0).reduce((s,e)=>s+Math.abs(e.points),0);
+  $('auditTotals').innerHTML='<div class="live-card"><small>Всего операций</small><strong>'+rows.length+'</strong></div><div class="live-card"><small>Начислено</small><strong style="color:#5f8b65">+'+positive+'</strong></div><div class="live-card"><small>Списано</small><strong style="color:#a24e55">−'+negative+'</strong></div><div class="live-card"><small>Общий баланс</small><strong>'+allNet+'</strong></div>';
+  const filtered=rows.filter(e=>(!selected||e.member_id===selected)&&(type==='all'||(type==='plus'?e.points>0:e.points<0)));
+  $('auditEntries').innerHTML=filtered.map(e=>{
+   const member=byId[e.member_id],actor=byId[e.created_by];
+   return '<div class="live-card"><div class="live-row"><b>'+safe(member?.display_name||'Удалённый участник')+'</b><strong style="margin-left:auto;color:'+(e.points<0?'#a24e55':'#5f8b65')+'">'+(e.points>0?'+':'')+e.points+' ♡</strong></div><div>'+safe(e.reason)+'</div><small style="color:#846b73">'+new Date(e.created_at).toLocaleString('ru-RU')+' · внес: '+safe(actor?.display_name||'Система')+(e.submission_id?' · задание подтверждено':' · ручная запись')+'</small></div>';
+  }).join('')||'По выбранным фильтрам записей нет.';
+ }
+ $('auditMemberFilter').addEventListener('change',loadScoreAudit);
+ $('auditTypeFilter').addEventListener('change',loadScoreAudit);
+ $('auditRefreshBtn').addEventListener('click',loadScoreAudit);
  async function loadPersonalData(){
   const {data:wishlist,error:wishlistError}=await sb.from('wishlists').select('wishes,updated_at').eq('member_id',profile.id).maybeSingle();
   $('wishlistText').value=wishlist?.wishes||'';
@@ -323,7 +361,7 @@ body>.wrap{display:none!important}
  async function reviewSubmission(id,approved){
   const {error}=await sb.rpc('review_submission',{p_submission_id:id,p_approve:approved});
   if(error)return alert(error.message);
-  await loadQueues();await loadFamily();
+  await loadQueues();await loadFamily();await loadScoreAudit();
  }
  $('inviteMemberBtn').onclick=async()=>{
   const display_name=$('inviteName').value.trim(),email=$('inviteEmail').value.trim();
@@ -347,7 +385,7 @@ body>.wrap{display:none!important}
  };
  $('signupBtn').onclick=signUp;$('loginBtn').onclick=signIn;$('logoutBtn').onclick=()=>sb.auth.signOut();
  $('sendProfileChangeBtn').disabled=false;
- $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,points=Number($('scoreDelta').value),reason=$('scoreReason').value.trim();if(!member||!points||!reason)return alert('Укажи участника, баллы и причину.');const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});if(error)alert(error.message);else{$('scoreDelta').value='';$('scoreReason').value='';await loadFamily()}};
+ $('scoreBtn').onclick=async()=>{const member=$('scoreMember').value,points=Number($('scoreDelta').value),reason=$('scoreReason').value.trim();if(!member||!points||!reason)return alert('Укажи участника, баллы и причину.');const {error}=await sb.from('score_events').insert({member_id:member,points,reason,created_by:session.user.id});if(error)alert(error.message);else{$('scoreDelta').value='';$('scoreReason').value='';await loadFamily();await loadScoreAudit()}};
  $('taskAddBtn').onclick=async()=>{const title=$('taskTitle').value.trim(),points=Number($('taskPoints').value),description=$('taskDesc').value.trim();if(!title||points<1||points>100)return alert('Проверь название и количество баллов (1–100).');const {error}=await sb.from('tasks').insert({title,description,points});if(error)alert(error.message);else{$('taskTitle').value='';$('taskDesc').value='';$('taskPoints').value='';await loadTasks()}};
  sb.auth.onAuthStateChange(()=>setTimeout(refresh,0));
  refresh();
