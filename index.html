@@ -235,6 +235,7 @@ body>.wrap{display:none!important}
    <div class="live-card">
     <p class="live-status">Создавай награды, меняй порог кармы и временно скрывай подарки. Участники увидят только активные награды и свой прогресс.</p>
     <div class="live-row"><input id="giftTitle" maxlength="60" placeholder="Название подарка"><input id="giftPoints" type="number" min="1" max="10000" step="1" placeholder="Карма для получения"></div>
+    <div class="live-row" style="margin-top:8px"><select id="giftRewardType"><option value="milestone">🏆 Награда за достижение — без списания</option><option value="shop">🛍️ Магазин — списать карму</option></select></div>
     <textarea id="giftDescription" maxlength="300" rows="2" placeholder="Описание подарка или условия" style="width:100%;margin-top:8px;resize:vertical"></textarea>
     <div class="live-row" style="margin-top:8px"><button class="live-btn good" id="giftAddBtn" type="button">Добавить подарок</button><span id="giftAdminStatus" class="live-status"></span></div>
     <div id="giftAdminQueue">Загружаем подарки…</div>
@@ -729,19 +730,20 @@ body>.wrap{display:none!important}
 
  async function loadGiftAdminQueue(){
   const box=$('giftAdminQueue');if(!box)return;
-  const {data,error}=await sb.from('gifts').select('id,title,description,points_required,active,created_at').order('points_required',{ascending:true});
+  const {data,error}=await sb.from('gifts').select('id,title,description,points_required,active,reward_type,created_at').order('points_required',{ascending:true});
   if(error){box.textContent='Не удалось загрузить подарки: '+error.message;return;}
   const rows=data||[];
-  box.innerHTML=rows.map(g=>'<div class="live-card"><div class="live-row" style="justify-content:space-between"><b>'+safe(g.title)+'</b><strong>'+g.points_required+' ♡</strong></div><p class="live-status">'+safe(g.description||'Без описания')+'</p><div class="live-row"><span class="live-status">'+(g.active?'Виден участникам':'Скрыт от участников')+'</span><button class="live-btn alt" data-gift-edit="'+g.id+'" type="button">Изменить</button><button class="live-btn '+(g.active?'':'good')+'" data-gift-toggle="'+g.id+'" type="button">'+(g.active?'Скрыть':'Показать')+'</button></div></div>').join('')||'Подарков пока нет. Добавь первую награду выше.';
+  box.innerHTML=rows.map(g=>'<div class="live-card"><div class="live-row" style="justify-content:space-between"><b>'+safe(g.title)+'</b><strong>'+g.points_required+' ♡</strong></div><p class="live-status">'+safe(g.description||'Без описания')+'</p><p class="live-status">'+(g.reward_type==='shop'?'🛍️ Магазин: карма списывается при покупке':'🏆 Достижение: карма сохраняется')+'</p><div class="live-row"><span class="live-status">'+(g.active?'Виден участникам':'Скрыт от участников')+'</span><button class="live-btn alt" data-gift-edit="'+g.id+'" type="button">Изменить</button><button class="live-btn '+(g.active?'':'good')+'" data-gift-toggle="'+g.id+'" type="button">'+(g.active?'Скрыть':'Показать')+'</button></div></div>').join('')||'Подарков пока нет. Добавь первую награду выше.';
   box.querySelectorAll('[data-gift-edit]').forEach(button=>button.onclick=async()=>{
    const gift=rows.find(x=>x.id===button.dataset.giftEdit);if(!gift)return;
    const title=prompt('Название подарка:',gift.title);if(title===null)return;
    const description=prompt('Описание:',gift.description||'');if(description===null)return;
    const pointsText=prompt('Сколько кармы нужно (1–10000):',String(gift.points_required));if(pointsText===null)return;
-   const points=Number(pointsText),cleanTitle=title.trim(),cleanDescription=description.trim();
-   if(cleanTitle.length<2||cleanTitle.length>60||!Number.isInteger(points)||points<1||points>10000||cleanDescription.length>300){alert('Проверь название, описание и порог кармы (1–10000).');return;}
+   const mode=prompt('Тип: milestone — награда без списания; shop — покупка со списанием. Введи milestone или shop:',gift.reward_type||'milestone');if(mode===null)return;
+   const points=Number(pointsText),cleanTitle=title.trim(),cleanDescription=description.trim(),reward_type=mode.trim().toLowerCase();
+   if(cleanTitle.length<2||cleanTitle.length>60||!Number.isInteger(points)||points<1||points>10000||cleanDescription.length>300||!['milestone','shop'].includes(reward_type)){alert('Проверь название, описание, порог и тип награды.');return;}
    button.disabled=true;
-   const {error:updateError}=await sb.from('gifts').update({title:cleanTitle,description:cleanDescription,points_required:points}).eq('id',gift.id);
+   const {error:updateError}=await sb.from('gifts').update({title:cleanTitle,description:cleanDescription,points_required:points,reward_type}).eq('id',gift.id);
    if(updateError){alert('Не удалось изменить подарок: '+updateError.message);button.disabled=false;return;}
    await loadGiftAdminQueue();await loadPersonalData();
   });
@@ -754,10 +756,10 @@ body>.wrap{display:none!important}
   });
  }
  $('giftAddBtn').onclick=async()=>{
-  const title=$('giftTitle').value.trim(),description=$('giftDescription').value.trim(),points=Number($('giftPoints').value);
+  const title=$('giftTitle').value.trim(),description=$('giftDescription').value.trim(),points=Number($('giftPoints').value),reward_type=$('giftRewardType').value;
   if(title.length<2||title.length>60||!Number.isInteger(points)||points<1||points>10000||description.length>300){$('giftAdminStatus').textContent='Название: 2–60 символов; карма: целое число 1–10000.';return;}
   $('giftAddBtn').disabled=true;$('giftAdminStatus').textContent='Добавляем подарок…';
-  const {error}=await sb.from('gifts').insert({title,description,points_required:points,active:true});
+  const {error}=await sb.from('gifts').insert({title,description,points_required:points,reward_type,active:true});
   $('giftAddBtn').disabled=false;
   if(error){$('giftAdminStatus').textContent='Не удалось добавить подарок: '+error.message;return;}
   $('giftTitle').value='';$('giftDescription').value='';$('giftPoints').value='';
