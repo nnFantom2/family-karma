@@ -254,6 +254,12 @@ body>.wrap{display:none!important}
   </div>
  </div>
 </section>
+<div id="moderatorPanel" class="live-card" hidden>
+ <h3>🛡 Панель модератора</h3>
+ <p class="live-status">Здесь можно проверять выполнения заданий. Управление участниками, ролями, кармой, подарками и настройками доступно только администратору.</p>
+ <div class="live-row" style="align-items:center;flex-wrap:wrap"><h4 style="margin:0">Проверка заданий</h4><button class="live-btn alt" id="moderatorSubmissionArchiveBtn" type="button">📦 Архив</button><button class="live-btn alt" type="button" onclick="location.reload()">Обновить</button></div>
+ <div id="moderatorSubmissionQueue">Загрузка заявок…</div>
+</div>
 <script>
 (() => {
  const SB_URL="https://wihpzlegmxpkpetblvbs.supabase.co", SB_KEY="sb_publishable_IcJMB34syvpuw_PhGQptUg_FHUT-ot3";
@@ -323,13 +329,15 @@ body>.wrap{display:none!important}
   chosenProfileAvatar=p.avatar_id;
   renderProfileAvatarPicker();
   await loadProfileChangeStatus();
-  $('memberState').textContent=p.role==='admin'?'Администратор':p.status==='approved'?'Участник клуба':'Заявка на проверке';
+  $('memberState').textContent=p.role==='admin'?'Администратор':p.role==='moderator'?'Модератор':p.status==='approved'?'Участник клуба':'Заявка на проверке';
   $('pendingNotice').hidden=p.status!=='pending';
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
   $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
+  $('moderatorPanel').hidden=p.role!=='moderator'||p.status!=='approved';
   if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadMonthly();await loadTasks();await loadPersonalData();await loadScoreAudit();await loadNotifications();setupNotificationRealtime();setupFamilyRealtime();updatePushStatus()}
   else {$('notificationBar').hidden=true;$('notificationPanel').hidden=true;}
   if(p.role==='admin'&&p.status==='approved'){await loadQueues();await loadTeamTaskHistory()}
+  if(p.role==='moderator'&&p.status==='approved'){await loadSubmissionQueue('moderatorSubmissionQueue','moderatorSubmissionArchiveBtn')}
  }
  async function loadFamily(){
   const [memberResult,eventResult]=await Promise.all([
@@ -507,6 +515,7 @@ body>.wrap{display:none!important}
    if(!profile||profile.status!=='approved')return;
    await Promise.all([loadFamily(),loadTasks(),loadPersonalData(),loadScoreAudit(),loadMonthly()]);
    if(profile.role==='admin'){await loadQueues();await loadTeamTaskHistory();}
+   else if(profile.role==='moderator')await loadSubmissionQueue('moderatorSubmissionQueue','moderatorSubmissionArchiveBtn');
   },450);
  }
  function setupFamilyRealtime(){
@@ -586,15 +595,15 @@ body>.wrap{display:none!important}
   });
  }
  let submissionArchiveView=false;
- async function loadSubmissionQueue(){
-  const box=$('submissionQueue');if(!box)return;
-  const archiveBtn=$('submissionArchiveBtn');
-  if(archiveBtn){archiveBtn.textContent=submissionArchiveView?'↩ К проверке':'📦 Архив';archiveBtn.onclick=async()=>{submissionArchiveView=!submissionArchiveView;await loadSubmissionQueue();};}
+ async function loadSubmissionQueue(boxId='submissionQueue',archiveBtnId='submissionArchiveBtn'){
+  const box=$(boxId);if(!box)return;
+  const archiveBtn=$(archiveBtnId);
+  if(archiveBtn){archiveBtn.textContent=submissionArchiveView?'↩ К проверке':'📦 Архив';archiveBtn.onclick=async()=>{submissionArchiveView=!submissionArchiveView;await loadSubmissionQueue(boxId,archiveBtnId);};}
   box.innerHTML=submissionArchiveView?'Загружаем архив…':'Обновляем заявки…';
   let query=sb.from('submissions').select('id,note,created_at,member_id,task_id,status,profiles!submissions_member_id_fkey(display_name),tasks!submissions_task_id_fkey(title,points,task_type)');
   query=submissionArchiveView?query.in('status',['approved','rejected']):query.eq('status','pending');
   const {data,error}=await query.order('created_at',{ascending:!submissionArchiveView});
-  if(error){box.innerHTML='<div class="live-card">Не удалось загрузить '+(submissionArchiveView?'архив':'заявки')+': '+safe(error.message)+'<br><button class="live-btn alt" id="submissionRetryBtn" type="button">Повторить</button></div>';$('submissionRetryBtn').onclick=loadSubmissionQueue;return;}
+  if(error){box.innerHTML='<div class="live-card">Не удалось загрузить '+(submissionArchiveView?'архив':'заявки')+': '+safe(error.message)+'<br><button class="live-btn alt" id="submissionRetryBtn" type="button">Повторить</button></div>';$('submissionRetryBtn').onclick=()=>loadSubmissionQueue(boxId,archiveBtnId);return;}
   if(submissionArchiveView){
     const statusLabel={approved:'Подтверждено ✓',rejected:'Отклонено'};
     box.innerHTML='<p class="live-status">В архиве: '+(data||[]).length+' завершённых заявок. История сохранена и не влияет на активную очередь.</p>'+((data||[]).map(item=>'<div class="live-card"><div class="live-row"><b>'+safe(item.profiles?.display_name||'Участник')+'</b><small>'+new Date(item.created_at).toLocaleString('ru-RU')+'</small></div><p>'+safe(item.tasks?.title||item.note||'Задание')+'</p><div class="live-row" style="justify-content:space-between"><strong>'+(statusLabel[item.status]||item.status)+'</strong><span>'+(item.tasks?.task_type==='individual'?'Индивидуальное':item.tasks?.task_type==='team'?'Командное':'На правильность')+'</span></div><small>'+safe(item.note||'')+'</small></div>').join('')||'Архив пока пуст.');
@@ -609,7 +618,17 @@ body>.wrap{display:none!important}
  }
  async function loadQueues(){
   const {data:members,error:membersError}=await sb.from('profiles').select('id,display_name,avatar_id,status,role,created_at').neq('status','rejected').order('created_at');
-  $('familyMembersQueue').innerHTML=membersError?'<p>'+safe(membersError.message)+'</p>':(members||[]).map(m=>'<div class="live-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>'+avatarHtml(m.avatar_id,38)+'</span><span style="flex:1;min-width:120px"><b>'+safe(m.display_name)+'</b><small style="display:block">'+(m.role==='admin'?'Администратор':m.status==='approved'?'Доступ активен':'Ожидает одобрения')+'</small></span>'+(m.role==='admin'?'': '<button class="live-btn alt" data-rename-member="'+m.id+'">Изменить имя</button><button class="live-btn alt" data-reset-pin="'+m.id+'">Сбросить PIN</button><button class="live-btn" data-remove-member="'+m.id+'">Удалить доступ</button>')+'</div>').join('')||'Пока нет участников.';
+  $('familyMembersQueue').innerHTML=membersError?'<p>'+safe(membersError.message)+'</p>':(members||[]).map(m=>'<div class="live-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>'+avatarHtml(m.avatar_id,38)+'</span><span style="flex:1;min-width:120px"><b>'+safe(m.display_name)+'</b><small style="display:block">'+(m.role==='admin'?'Администратор':m.role==='moderator'?'Модератор':m.status==='approved'?'Доступ активен':'Ожидает одобрения')+'</small></span>'+(m.role==='admin'?'':(m.status==='approved'?'<button class="live-btn '+(m.role==='moderator'?'':'good')+'" data-role-toggle="'+m.id+'">'+(m.role==='moderator'?'Снять модератора':'Назначить модератором')+'</button>':'')+'<button class="live-btn alt" data-rename-member="'+m.id+'">Изменить имя</button><button class="live-btn alt" data-reset-pin="'+m.id+'">Сбросить PIN</button><button class="live-btn" data-remove-member="'+m.id+'">Удалить доступ</button>')+'</div>').join('')||'Пока нет участников.';
+  $('familyMembersQueue').querySelectorAll('[data-role-toggle]').forEach(b=>b.onclick=async()=>{
+    const member=members.find(x=>x.id===b.dataset.roleToggle);if(!member)return;
+    const role=member.role==='moderator'?'member':'moderator';
+    const action=role==='moderator'?'Назначить '+member.display_name+' модератором?':'Снять права модератора у '+member.display_name+'?';
+    if(!confirm(action+'\n'+(role==='moderator'?'Он сможет проверять заявки на задания, но не управлять семьёй и настройками.':'Аккаунт, карма и история сохранятся.')))return;
+    b.disabled=true;
+    const {data,error}=await sb.functions.invoke('family-member-admin',{body:{action:'set_role',member_id:member.id,role}});
+    if(error||data?.error){alert(data?.error||error.message);b.disabled=false;return;}
+    await loadQueues();alert(role==='moderator'?'Модератор назначен.':'Права модератора сняты.');
+  });
   $('familyMembersQueue').querySelectorAll('[data-rename-member]').forEach(b=>b.onclick=async()=>{
       const member=members.find(x=>x.id===b.dataset.renameMember);if(!member)return;
       const display_name=prompt('Новое имя для '+member.display_name+':',member.display_name);if(display_name===null)return;
@@ -818,7 +837,9 @@ body>.wrap{display:none!important}
  async function reviewSubmission(id,approved){
   const {error}=await sb.rpc('review_submission',{p_submission_id:id,p_approve:approved});
   if(error)return alert(error.message);
-  await loadQueues();await loadFamily();await loadScoreAudit();
+  if(profile?.role==='admin')await loadQueues();
+  else await loadSubmissionQueue('moderatorSubmissionQueue','moderatorSubmissionArchiveBtn');
+  await loadFamily();await loadScoreAudit();await loadNotifications();
  }
  $('submissionRefreshBtn').onclick=loadSubmissionQueue;
  $('inviteMemberBtn').onclick=async()=>{
