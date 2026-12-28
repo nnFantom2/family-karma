@@ -3,7 +3,7 @@ create or replace function public.can_review_submissions()
 returns boolean
 language sql
 stable
-security definer
+security invoker
 set search_path = ''
 as $$
   select exists (
