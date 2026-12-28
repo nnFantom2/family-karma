@@ -513,6 +513,8 @@ body>.wrap{display:none!important}
   familyDataRefreshTimer=setTimeout(async()=>{
    familyDataRefreshTimer=null;
    if(!profile||profile.status!=='approved')return;
+   const {data:latestProfile}=await sb.from('profiles').select('role,status').eq('id',profile.id).maybeSingle();
+   if(latestProfile&&(latestProfile.role!==profile.role||latestProfile.status!==profile.status)){location.reload();return;}
    await Promise.all([loadFamily(),loadTasks(),loadPersonalData(),loadScoreAudit(),loadMonthly()]);
    if(profile.role==='admin'){await loadQueues();await loadTeamTaskHistory();}
    else if(profile.role==='moderator')await loadSubmissionQueue('moderatorSubmissionQueue','moderatorSubmissionArchiveBtn');
