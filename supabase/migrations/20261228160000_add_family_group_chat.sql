@@ -7,6 +7,7 @@ create table if not exists public.chat_messages (
 );
 create index if not exists chat_messages_created_at_idx on public.chat_messages(created_at desc);
 alter table public.chat_messages enable row level security;
+revoke all on public.chat_messages from public,anon,authenticated;
 grant select, delete on public.chat_messages to authenticated;
 create policy "approved family reads chat" on public.chat_messages
 for select to authenticated using (
