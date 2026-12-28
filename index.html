@@ -166,6 +166,19 @@ body>.wrap{display:none!important}
   <div id="pendingNotice" class="live-card" hidden>Твоя заявка ещё проверяется. Как только администратор одобрит её, рейтинг станет доступен.</div>
   <div id="approvedPanel" hidden>
    <div class="heading"><h2>♡ Семейная страница</h2><small>твой вклад в семейную карму</small></div>
+   <div class="live-card" id="familyChatCard">
+    <div class="live-row" style="align-items:center;justify-content:space-between"><div><h3 style="margin:0">💬 Общий чат семьи</h3><span class="live-status">Общайтесь и отмечайте друг друга через @</span></div><button class="live-btn alt" id="chatRefreshBtn" type="button">↻</button></div>
+    <div id="familyChatMessages" role="log" aria-live="polite" style="height:340px;max-height:55vh;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding:10px 4px;margin:10px 0;background:#fbf5ee;border:1px solid #eadbce;border-radius:12px">
+     <p class="live-status">Загружаем семейный чат…</p>
+    </div>
+    <div class="live-row" style="align-items:center;flex-wrap:wrap">
+     <button class="live-btn alt" id="chatMentionToggle" type="button"> @ Упомянуть</button>
+     <span id="chatMentionStatus" class="live-status">Можно отметить до 10 участников</span>
+    </div>
+    <div id="chatMentionPicker" class="live-card" hidden style="max-height:180px;overflow:auto;margin:6px 0"></div>
+    <textarea id="familyChatInput" maxlength="1000" rows="3" placeholder="Напиши сообщение семье…" style="width:100%;resize:vertical;padding:12px;border:1px solid #d5c7b2;border-radius:10px;background:#fffdf8;color:#302a2b"></textarea>
+    <div class="live-row" style="align-items:center;justify-content:space-between;margin-top:8px"><span id="chatSendStatus" class="live-status">До 1000 символов</span><button class="live-btn good" id="chatSendBtn" type="button">Отправить ♡</button></div>
+   </div>
    <div class="live-card" id="monthlyKarmaCard">
     <div class="live-row" style="align-items:center"><h3 style="margin:0">🏆 Итоги текущего месяца</h3><span class="live-status" id="monthlyPeriodLabel" style="margin-left:auto">Загружаем период…</span></div>
     <p class="live-status">Месячные результаты считаются отдельно. При закрытии месяца текущие балансы обнуляются, но полный журнал операций сохраняется.</p>
@@ -265,7 +278,7 @@ body>.wrap{display:none!important}
  const SB_URL="https://wihpzlegmxpkpetblvbs.supabase.co", SB_KEY="sb_publishable_IcJMB34syvpuw_PhGQptUg_FHUT-ot3";
  const sb=window.supabase.createClient(SB_URL,SB_KEY);
  const $=id=>document.getElementById(id);
- let chosen=0,profile=null,session=null,chosenProfileAvatar=0,notificationChannel=null,familyDataChannel=null,familyDataRefreshTimer=null,notificationToastTimer=null;
+ let chosen=0,profile=null,session=null,chosenProfileAvatar=0,notificationChannel=null,familyDataChannel=null,familyDataRefreshTimer=null,notificationToastTimer=null,chatChannel=null,chatMembers=[],chatMessages=[],chatMentionIds=[];
  const hamsterSvg=(i)=>{
   const hats=['<path d="M47 35 L58 7 L72 35Z" fill="#f3a5bb" stroke="#222" stroke-width="2"/><path d="M52 25h15" stroke="#f4d36a" stroke-width="6"/>','<path d="M48 22q10-18 20 0q-10 9-20 0" fill="#d78da7" stroke="#222" stroke-width="2"/>','<path d="M45 32q13-20 27 0" fill="none" stroke="#e8bd54" stroke-width="6"/>','<circle cx="60" cy="14" r="8" fill="#f0c85c" stroke="#222" stroke-width="2"/>'];
   const extras=['<path d="M38 78q22 14 44 0" fill="none" stroke="#d88ca5" stroke-width="3"/>','<circle cx="27" cy="73" r="4" fill="#ef9db7"/><circle cx="93" cy="73" r="4" fill="#ef9db7"/>','<path d="M25 29l8-6 7 6M80 29l8-6 7 6" fill="none" stroke="#e5a0b7" stroke-width="3"/>','<path d="M46 91q14 8 28 0" fill="none" stroke="#e5a0b7" stroke-width="4" stroke-linecap="round"/>'];
@@ -334,7 +347,7 @@ body>.wrap{display:none!important}
   $('approvedPanel').hidden=p.status!=='approved'&&p.role!=='admin';
   $('adminPanel').hidden=p.role!=='admin'||p.status!=='approved';
   $('moderatorPanel').hidden=p.role!=='moderator'||p.status!=='approved';
-  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadMonthly();await loadTasks();await loadPersonalData();await loadScoreAudit();await loadNotifications();setupNotificationRealtime();setupFamilyRealtime();updatePushStatus()}
+  if(p.status==='approved'||p.role==='admin'){await loadFamily();await loadFamilyChat();await loadMonthly();await loadTasks();await loadPersonalData();await loadScoreAudit();await loadNotifications();setupNotificationRealtime();setupFamilyRealtime();updatePushStatus()}
   else {$('notificationBar').hidden=true;$('notificationPanel').hidden=true;}
   if(p.role==='admin'&&p.status==='approved'){await loadQueues();await loadTeamTaskHistory()}
   if(p.role==='moderator'&&p.status==='approved'){await loadSubmissionQueue('moderatorSubmissionQueue','moderatorSubmissionArchiveBtn')}
@@ -352,6 +365,74 @@ body>.wrap{display:none!important}
   $('scoreMember').innerHTML=sorted.map(m=>'<option value="'+m.id+'">'+safe(m.display_name)+'</option>').join('');
  }
 
+ async function loadFamilyChat(){
+  if(!profile||profile.status!=='approved')return;
+  const box=$('familyChatMessages');
+  const [{data:members,error:memberError},{data:messages,error:messageError}]=await Promise.all([
+   sb.from('profiles').select('id,display_name,avatar_id,role').eq('status','approved').order('display_name'),
+   sb.from('chat_messages').select('id,sender_id,body,mentions,created_at').order('created_at',{ascending:false}).limit(100)
+  ]);
+  if(memberError||messageError){box.textContent='Не удалось загрузить чат: '+(memberError||messageError).message;return;}
+  chatMembers=members||[];chatMessages=(messages||[]).reverse();
+  renderFamilyChat();
+  renderChatMentionPicker();
+  if(chatChannel)sb.removeChannel(chatChannel);
+  chatChannel=sb.channel('family-chat-'+profile.id)
+   .on('postgres_changes',{event:'INSERT',schema:'public',table:'chat_messages'},payload=>{
+    if(!chatMessages.some(m=>m.id===payload.new.id)){chatMessages.push(payload.new);chatMessages=chatMessages.slice(-100);renderFamilyChat(true);}
+   })
+   .on('postgres_changes',{event:'DELETE',schema:'public',table:'chat_messages'},payload=>{
+    chatMessages=chatMessages.filter(m=>m.id!==payload.old.id);renderFamilyChat();
+   })
+   .subscribe(status=>{if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')$('chatSendStatus').textContent='Нет связи с чатом. Попробуй обновить.';});
+ }
+ function renderChatMentionPicker(){
+  const picker=$('chatMentionPicker');
+  picker.innerHTML=chatMembers.filter(m=>m.id!==profile?.id).map(m=>'<button type="button" class="live-row" data-chat-mention="'+m.id+'" style="width:100%;justify-content:flex-start;background:transparent;border:0;border-bottom:1px solid #eee;padding:7px">'+avatarHtml(m.avatar_id,30)+'<b>'+safe(m.display_name)+'</b></button>').join('')||'<span class="live-status">Пока некого отметить</span>';
+  picker.querySelectorAll('[data-chat-mention]').forEach(button=>button.onclick=()=>{
+   const member=chatMembers.find(m=>m.id===button.dataset.chatMention);if(!member)return;
+   if(!chatMentionIds.includes(member.id)){if(chatMentionIds.length>=10){$('chatMentionStatus').textContent='Можно отметить максимум 10 человек';return;}chatMentionIds.push(member.id);}
+   const input=$('familyChatInput'),token='@'+member.display_name;
+   input.value=(input.value.trimEnd()?(input.value.trimEnd()+' '):'')+token+' ';
+   input.focus();$('chatMentionStatus').textContent='Отмечены: '+chatMentionIds.map(id=>chatMembers.find(m=>m.id===id)?.display_name).filter(Boolean).join(', ');
+   picker.hidden=true;
+  });
+ }
+ function renderFamilyChat(scrollBottom=false){
+  const box=$('familyChatMessages'),wasBottom=box.scrollHeight-box.scrollTop-box.clientHeight<70;
+  if(!chatMessages.length){box.innerHTML='<p class="live-status" style="text-align:center;padding:35px 8px">Пока сообщений нет — начни разговор первым ♡</p>';return;}
+  box.innerHTML=chatMessages.map(message=>{
+   const sender=chatMembers.find(m=>m.id===message.sender_id),own=message.sender_id===profile?.id;
+   let body=safe(message.body||'');
+   (message.mentions||[]).forEach(id=>{const member=chatMembers.find(m=>m.id===id);if(!member)return;const token=safe('@'+member.display_name);body=body.split(token).join('<b style="color:#8755a7;background:#f0e5f7;border-radius:4px;padding:1px 3px">'+token+'</b>');});
+   const canDelete=own||profile?.role==='admin'||profile?.role==='moderator';
+   const time=new Date(message.created_at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+   return '<div style="display:flex;gap:8px;align-items:flex-start;'+(own?'flex-direction:row-reverse;':'')+'">'+avatarHtml(sender?.avatar_id??0,32)+'<div style="max-width:86%;min-width:0;background:'+(own?'#f4e5ee':'#fffdf8')+';border:1px solid #eadbce;border-radius:12px;padding:8px 10px"><div style="font-size:12px;font-weight:700;color:#93677d">'+safe(sender?.display_name||'Участник')+'</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0">'+body+'</div><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end"><small style="color:#9a8b86">'+time+'</small>'+(canDelete?'<button type="button" data-chat-delete="'+message.id+'" style="border:0;background:transparent;color:#9a8b86;font-size:12px">Удалить</button>':'')+'</div></div></div>';
+  }).join('');
+  box.querySelectorAll('[data-chat-delete]').forEach(button=>button.onclick=async()=>{
+   if(!confirm('Удалить это сообщение?'))return;
+   button.disabled=true;const {error}=await sb.from('chat_messages').delete().eq('id',button.dataset.chatDelete);
+   if(error){button.disabled=false;showNotificationToast('Не удалось удалить сообщение: '+error.message);return;}
+   chatMessages=chatMessages.filter(m=>m.id!==button.dataset.chatDelete);renderFamilyChat();
+  });
+  if(scrollBottom||wasBottom)box.scrollTop=box.scrollHeight;
+ }
+ async function sendFamilyChatMessage(){
+  const input=$('familyChatInput'),body=input.value.trim();if(!body)return;
+  const ids=chatMentionIds.filter(id=>body.includes('@'+(chatMembers.find(m=>m.id===id)?.display_name||'\u0000')));
+  $('chatSendBtn').disabled=true;$('chatSendStatus').textContent='Отправляем…';
+  const {data,error}=await sb.rpc('send_family_chat_message',{p_body:body,p_mentions:ids});
+  $('chatSendBtn').disabled=false;
+  if(error){$('chatSendStatus').textContent='Не отправлено: '+error.message;return;}
+  input.value='';chatMentionIds=[];$('chatMentionStatus').textContent='Можно отметить до 10 участников';$('chatSendStatus').textContent='Отправлено ♡';
+  const {data:message}=await sb.from('chat_messages').select('id,sender_id,body,mentions,created_at').eq('id',data).maybeSingle();
+  if(message&&!chatMessages.some(m=>m.id===message.id)){chatMessages.push(message);chatMessages=chatMessages.slice(-100);renderFamilyChat(true);}
+ }
+ $('chatMentionToggle').addEventListener('click',()=>{$('chatMentionPicker').hidden=!$('chatMentionPicker').hidden;});
+ $('chatSendBtn').addEventListener('click',sendFamilyChatMessage);
+ $('chatRefreshBtn').addEventListener('click',loadFamilyChat);
+ $('familyChatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendFamilyChatMessage();}});
+ 
  async function loadMonthly(){
   const label=$('monthlyPeriodLabel'),statsEl=$('monthlyCurrentStats'),rankingEl=$('monthlyCurrentRanking'),archiveEl=$('monthlyArchive');
   if(!label||!profile||profile.status!=='approved')return;
